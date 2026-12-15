@@ -156,10 +156,10 @@ export const SUB_PARENT = {
   'connection-create': 'intake',
   'connection-edit': 'intake',
   'task-detail': 'tasks', 'task-create': 'tasks', drafts: 'tasks',
-  'report-detail': 'reports',
+  'report-detail': 'reports', 'report-compare': 'reports',
   /* Agent 演练 */
   'ag-task-detail': 'ag-tasks', 'ag-task-create': 'ag-tasks', 'ag-drafts': 'ag-tasks', webide:'ag-tasks',
-  'ag-report-detail': 'ag-reports',
+  'ag-report-detail': 'ag-reports', 'ag-report-compare': 'ag-reports',
   /* 策略中心 · Agent 演练策略 */
   'ag-strategy-detail': 'ag-strategy', 'ag-strategy-drafts': 'ag-strategy',
   /* 资产中心 · 智能体 */

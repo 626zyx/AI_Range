@@ -26,7 +26,7 @@ export function reportListTelemetryColumns(taskOf){
     return cache.get(row.taskId);
   };
   return [
-    {title:'总 / 平均耗时',width:'240px',render:row=>reportListTelemetry(metricsFor(row),'duration')},
-    {title:'总 / 平均 Token 用量',width:'240px',render:row=>reportListTelemetry(metricsFor(row),'tokens')},
+    {title:'总 / 平均耗时',width:'166px',render:row=>reportListTelemetry(metricsFor(row),'duration')},
+    {title:'总 / 平均 Token 用量',width:'166px',render:row=>reportListTelemetry(metricsFor(row),'tokens')},
   ];
 }

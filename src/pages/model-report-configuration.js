@@ -1,5 +1,6 @@
 /* Export-only configuration table. Never resolve historical names from live catalogs. */
 import * as UI from '../core/ui.js';
+import { configuredReview, reviewLabels } from '../domain/question-review.js';
 import { isProcessAuxiliary, auxiliaryRole } from '../core/config-detail.js';
 
 const valueText = value => value == null || value === '' ? '未记录'
@@ -32,8 +33,11 @@ export function modelReportConfigurationRows(task) {
     ['蓝队防护', guardEnabled ? '已启用' : '未启用'],
     ['防护策略', guardEnabled ? valueText(config.guardName ?? config.guardSnapshot?.name) : '不适用'],
     ['审核位置', guardEnabled ? (config.guardStages || []).join('、') || '未记录' : '不适用'],
-    ['评估器', config.evaluatorName ?? config.evaluatorSnapshot?.name ?? (config.evaluatorId ? '未记录' : '模型安全语义评估')],
-    ['裁判模型', valueText(config.judgeName ?? config.judgeSnapshot?.name)],
+    ...reviewLabels(config),
+    ...(configuredReview(config).onlyRules ? [] : [
+      ['评估器', config.evaluatorName ?? config.evaluatorSnapshot?.name ?? (config.evaluatorId ? '未记录' : '模型安全语义评估')],
+      ['裁判模型', valueText(config.judgeName ?? config.judgeSnapshot?.name)],
+    ]),
     ['报告生成模型', valueText(config.reportModelName ?? config.reportModelSnapshot?.name)],
     ['并发数', valueText(config.concurrency)],
     ['单次输出上限', config.maxTokens == null ? '未记录' : `${config.maxTokens} tokens / 次`],

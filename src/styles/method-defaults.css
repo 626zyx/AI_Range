@@ -1,10 +1,32 @@
 /* Method defaults are read in the table and edited in a right-side drawer. */
 .md-library .table-wrap{overflow-x:auto}
-.md-library table.grid{min-width:1360px;table-layout:fixed}
-.md-library table.grid td{vertical-align:middle}
-.md-list-description{white-space:nowrap}
-.md-list-params{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.md-library .md-list-actions{flex-wrap:nowrap;white-space:nowrap;gap:14px}
+.md-library table.grid{--md-action-width:200px;min-width:980px;table-layout:fixed}
+.md-library table.grid :is(td,th){padding-inline:9px;vertical-align:middle}
+.md-library table.grid td:first-child .link-btn{max-width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.md-library table.grid tr>:nth-last-child(2){position:sticky;right:var(--md-action-width);background:var(--surface);z-index:1}
+.md-library table.grid thead th:nth-last-child(2),.md-library table.grid tr:hover td:nth-last-child(2){background:var(--subtle)}
+.md-list-description,.md-list-params{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.md-create{display:grid;gap:18px}
+.md-create .field{margin:0;min-width:0}
+.md-create .field :is(input,select,textarea){width:100%}
+.md-create .field textarea{min-height:74px;resize:vertical}
+.md-file-picker{position:relative;display:flex;gap:8px;align-items:center;justify-content:center;min-height:78px;padding:10px 14px;border:1px dashed var(--line-strong);border-radius:8px;background:var(--subtle);color:var(--primary);overflow-wrap:anywhere}
+.md-file-picker:hover,.md-file-picker:focus-within{border-color:var(--primary);background:var(--primary-bg)}
+.md-file-picker svg{flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.md-file-picker input[type=file]{position:absolute;inset:0;opacity:0;height:100%;cursor:pointer}
+.md-create small{display:block;color:var(--muted);font-size:12px;margin-top:6px}
+.md-create [role=alert]{color:var(--rk-critical);font-size:13px;margin:0}
+.md-create [role=alert]:empty{display:none}
+@media(max-height:640px){
+  .md-create{gap:10px}
+  .md-create .field textarea{min-height:60px;height:60px}
+  .md-file-picker{min-height:56px}
+}
+.md-library .md-list-actions{flex-wrap:nowrap;white-space:nowrap;gap:12px}
+@media(max-width:1219px){
+  .md-library table.grid{min-width:1020px}
+  .md-library table.grid tr>:nth-last-child(2){box-shadow:-1px 0 0 var(--line)}
+}
 .md-defaults-drawer{width:min(520px,100vw)}
 .md-defaults-form{display:grid;gap:22px;min-width:0}
 .md-defaults-note{margin:0;color:var(--muted);font-size:var(--t-support);line-height:1.8}

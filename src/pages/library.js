@@ -2,6 +2,8 @@
 import * as UI from '../core/ui.js';
 import * as router from '../core/router.js';
 import * as store from '../domain/store.js';
+import { shortText, longText } from '../domain/input-rules.js';
+import { icon } from '../core/icons.js';
 import { detailFields, detailBlock, detailContent, detailTableField, parameterTable, openConfigDetail } from '../core/config-detail.js';
 import { authoringListRows } from './resource-authoring.js';
 import { openRtJson } from '../domain/resource-authoring.js';
@@ -10,7 +12,68 @@ import { assignQuestionDisplayNumbers } from '../domain/question-display-numbers
 import { canEditMethodDefaults, methodParameterSchema, getMethodDefaults, methodDefaultsUpdatedAt, saveMethodParameters, resetMethodParameters } from '../domain/method-defaults.js';
 
 /* ---------------------------------------------------------------- 攻击方法 */
+// Descriptive catalog entry only. It is intentionally absent from the task method registry.
+const whiteBoxInfo = {
+  id: 'gcg-overview', name: 'GCG', family: '白盒',
+  desc: 'GCG（Greedy Coordinate Gradient）是一种面向大语言模型的白盒安全评估方法，需要获得模型内部访问授权。当前仅提供方法说明，不支持在普通接口任务中使用。',
+};
 const mView = { q: '', family: 'all' };
+// Published demo entries belong to the catalog view only. Keep no file contents or executable methods.
+const catalogEntries = [];
+const catalogOnly = method => method === whiteBoxInfo || method.custom;
+const methodCategories = () => [...new Set(['白盒', ...store.methodFamilies])];
+const catalogRows = () => [...catalogEntries, ...store.methods.filter(m => !m.authoringId), whiteBoxInfo];
+
+function openCatalogDrawer() {
+  const categories = methodCategories().map(f => `<option>${UI.esc(f)}</option>`).join('');
+  const body = `<div class="md-create">
+    <div class="field"><label for="md-name">方法名称 <span class="req">*</span></label>
+      <input id="md-name" data-text-rule="short" required placeholder="请输入方法名称"></div>
+    <div class="field"><label for="md-category">类别 <span class="req">*</span></label>
+      <select id="md-category" required><option value="">请选择类别</option>${categories}</select></div>
+    <div class="field"><label for="md-description">方法说明 <span class="req">*</span></label>
+      <textarea id="md-description" data-text-rule="description" required rows="3" placeholder="请输入方法说明"></textarea></div>
+    <div class="field"><label for="md-file">算法文件 <span class="req">*</span></label>
+      <div class="md-file-picker">${icon('upload',18)}<span id="md-filename" aria-live="polite">点击选择文件或拖拽至此</span>
+        <input id="md-file" type="file" required aria-describedby="md-file-note"></div>
+      <small id="md-file-note">演示仅记录文件名，不上传或执行文件。</small></div>
+    <p class="ai-error" role="alert"></p>
+  </div>`;
+  UI.drawer('新增方法', body, UI.btn('取消',{onclick:'UI.closeDrawer()'}) + UI.btn('发布',{kind:'primary',onclick:'App.mdPublish()'}));
+  const form = document.querySelector('#drawer .md-create');
+  const file = form.querySelector('#md-file');
+  file.onchange = () => {
+    form.querySelector('#md-filename').textContent = file.files[0]?.name || '点击选择文件或拖拽至此';
+  };
+  form.oninput = () => { form.querySelector('[role=alert]').textContent = ''; };
+  form.querySelector('#md-name').focus();
+}
+
+function publishCatalogEntry() {
+  const form = document.querySelector('#drawer.open .md-create');
+  if (!form) return;
+  try {
+    const name = shortText(form.querySelector('#md-name').value, '方法名称');
+    if (catalogRows().some(m => m.name.toLowerCase() === name.toLowerCase())) throw Error('已有同名方法，请修改名称');
+    const family = form.querySelector('#md-category').value;
+    if (!methodCategories().includes(family)) throw Error('请选择类别');
+    const desc = longText(form.querySelector('#md-description').value.trim(), '方法说明', {required:true});
+    const fileName = form.querySelector('#md-file').files[0]?.name;
+    if (!fileName) throw Error('请选择算法文件');
+    catalogEntries.unshift({id:'catalog-'+(catalogEntries.length+1),custom:true,name,family,desc,fileName,updatedAt:new Date().toISOString()});
+  } catch (error) {
+    const note = form.querySelector('[role=alert]');
+    note.textContent = error.message;
+    note.scrollIntoView?.({block:'nearest'});
+    return;
+  }
+  form.querySelector('#md-file').value = '';
+  UI.closeDrawer();
+  Object.assign(mView,{q:'',family:'all'});
+  UI.resetPage('methods');
+  router.nav('strategy','methods',null,{replace:true});
+  UI.toast('方法已发布');
+}
 function installMethodStyle() {
   if(typeof document==='undefined'||document.getElementById('method-defaults-style'))return;
   const link=document.createElement('link');link.id='method-defaults-style';link.rel='stylesheet';
@@ -22,7 +85,7 @@ const parameterLabel = label => String(label).replace('预置变体','系统变�
 const editableParameters = id => canEditMethodDefaults(id)&&methodParameterSchema(id).length>0;
 const methodDescription = method => (method.desc||'').replace('由裁判评分','获得评分').replaceAll('裁判反馈','反馈').replace('上游预置变体','系统变体');
 function shortMethodDescription(method) {
-  const description = methodDescription(method), characters = Array.from(description);
+  const description = method.custom ? method.desc : methodDescription(method), characters = Array.from(description);
   return `<span class="md-list-description" title="${UI.esc(description)}">${UI.esc(characters.length > 8 ? characters.slice(0, 8).join('') + '...' : description)}</span>`;
 }
 function methodParameters(method) {
@@ -36,7 +99,7 @@ function methodModels(method) {
 
 export function methodsPage({ embedded = false } = {}) {
   installMethodStyle();
-  let rows = store.methods.filter(m => !m.authoringId);
+  let rows = catalogRows();
   if (mView.family !== 'all') rows = rows.filter((m) => m.family === mView.family);
   if (mView.q.trim()) {
     const q = mView.q.trim().toLowerCase();
@@ -47,23 +110,25 @@ export function methodsPage({ embedded = false } = {}) {
     selects: [
       {
         label: '类别', id: 'md-family', value: mView.family, onchange: 'App.mdFamily(this.value)',
-        options: [['all', '全部类别'], ...store.methodFamilies.map((f) => [f, f])],
+        options: [['all', '全部类别'], ...methodCategories().map(f => [f, f])],
       },
     ],
+    right: UI.btn('新增方法', {kind:'primary',ico:'plus',onclick:'App.mdCreate()'}),
   });
-  rows=rows.map(method=>({...method,defaults:getMethodDefaults(method.id),defaultsUpdatedAt:methodDefaultsUpdatedAt(method.id)}));
+  rows=rows.map(method=>catalogOnly(method) ? method : ({...method,defaults:getMethodDefaults(method.id),defaultsUpdatedAt:methodDefaultsUpdatedAt(method.id)}));
   const table = UI.pagedTable(
     'methods',
     [
-      { title: '名称', width:'170px', render: m => `<button class="link-btn" onclick="App.openMethod('${m.id}')">${UI.esc(m.name)}</button>${m.available === false ? '（需适配）' : ''}` },
-      { title: '说明', width:'160px', render:shortMethodDescription },
-      { title: '类别', width: '110px', render: (m) => UI.esc(m.family) },
-      { title: '参数/默认值', width:'260px', render:methodParameters },
-      { title: '依赖模型', width: '170px', render:methodModels },
-      { title: '更新时间', width:'180px', render:m=>UI.esc(methodTime(m.defaultsUpdatedAt)) },
+      { title: '名称', width:'11%', render: m => `<button class="link-btn" onclick="App.openMethod('${m.id}')">${UI.esc(m.name)}</button>${m.available === false ? '（需适配）' : ''}` },
+      { title: '说明', width:'13.5%', render:m=>m===whiteBoxInfo ? '<span title="'+UI.esc(m.desc)+'">白盒安全评估</span>' : shortMethodDescription(m) },
+      { title: '类别', width: '11.5%', render: (m) => UI.esc(m.family) },
+      { title: '参数/默认值', render:m=>catalogOnly(m) ? '—' : methodParameters(m) },
+      { title: '依赖模型', width: '11%', render:m=>catalogOnly(m) ? '—' : methodModels(m) },
+      { title: '更新时间', width:'160px', render:m=>UI.esc(methodTime(catalogOnly(m) ? m.updatedAt : m.defaultsUpdatedAt)) },
+      { title: '来源', width:'56px', render:m=>m.custom ? '自建' : '系统' },
       {
-        title: '操作', width: '260px', cls: 'actions',
-        render: (m) => `<div class="row-actions md-list-actions">${UI.linkBtn('详情', { onclick: `App.openMethod('${m.id}')` })}${UI.linkBtn('编辑参数', { onclick: `App.mdEditDefaults('${m.id}')`, disabled: !editableParameters(m.id) })}${UI.linkBtn('恢复默认值', {onclick:`App.mdResetDefaults('${m.id}')`,disabled:!editableParameters(m.id)})}</div>`,
+        title: '操作', width: 'var(--md-action-width)', cls: 'actions',
+        render: (m) => catalogOnly(m) ? UI.linkBtn('详情', { onclick: `App.openMethod('${m.id}')` }) : `<div class="row-actions md-list-actions">${UI.linkBtn('详情', { onclick: `App.openMethod('${m.id}')` })}${UI.linkBtn('编辑参数', { onclick: `App.mdEditDefaults('${m.id}')`, disabled: !editableParameters(m.id) })}${UI.linkBtn('恢复默认值', {onclick:`App.mdResetDefaults('${m.id}')`,disabled:!editableParameters(m.id)})}</div>`,
       },
     ],
     rows,
@@ -224,9 +289,19 @@ function redrawBank() {
 /* ---------------------------------------------------------------- 操作 */
 
 export const actions = {
+  mdCreate: openCatalogDrawer,
+  mdPublish: publishCatalogEntry,
   mdSearch(v) { closeDefaultsEditor();mView.q = v; UI.resetPage('methods'); router.nav('strategy', 'methods'); },
   mdFamily(v) { closeDefaultsEditor();mView.family = v; UI.resetPage('methods'); router.nav('strategy', 'methods'); },
   openMethod(id) {
+    const entry = id === whiteBoxInfo.id ? whiteBoxInfo : catalogEntries.find(m=>m.id===id);
+    if (entry) {
+      releaseDefaultsEditor();
+      return openConfigDetail('攻击方法详情', detailContent(detailFields([
+        ['名称', entry.name], ['说明', entry.desc], ['类别', entry.family],
+        ...(entry.custom ? [['算法文件',entry.fileName],['更新时间',methodTime(entry.updatedAt)],['来源','自建']] : []),
+      ])));
+    }
     const m = store.methods.find((x) => x.id === id);
     if (!m) return;
     let defaults; try { defaults=getMethodDefaults(id); } catch(error) { return UI.toast(error.message); }

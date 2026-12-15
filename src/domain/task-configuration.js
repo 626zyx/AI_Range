@@ -1,4 +1,5 @@
 /* 用户配置与演示证据分别建模。配置来自资产/已发布策略；回放源只在启动时匹配。 */
+import { questionReviewText, reviewCounts } from './question-review.js';
 import { modelEvaluatorConfiguration, modelEvaluatorMatches } from './model-evaluators.js';
 import { modelPreflightPassed } from './model-preflight.js';
 import { parameterSchemaForMethod } from './method-parameter-schema.js';
@@ -29,6 +30,19 @@ export function resolveModelBankSelections(refs, catalogBanks) {
   return [...selected.values()];
 }
 
+export function selectedQuestionSnapshots(banks,catalogBanks) {
+  return banks.flatMap(ref=>{
+    const bank=catalogBanks.find(entry=>entry.id===ref.bankId);
+    const byId=new Map(bank.items.map((item,index)=>[item.id,{item,index}]));
+    return ref.itemIds.map(id=>{
+      const {item,index}=byId.get(id);
+      const terms=bank.source==='custom' && bank.authoringId ? questionReviewText(item) : [];
+      return {id,bankId:ref.bankId,prompt:item.prompt,classificationResourceId:encodeURIComponent(bank.authoringId||bank.id)+':'+(item.libraryKey??index),
+        ...(terms.length?{reviewTerms:terms}:{})};
+    });
+  });
+}
+
 export const MODEL_EXECUTION_DEFAULTS = Object.freeze({ concurrency: 3, maxTokens: 4096 });
 export function modelExecutionConfiguration(data = {}) {
   const result = {};
@@ -48,8 +62,11 @@ export function buildModelConfiguration(data, catalog, { draft = false } = {}) {
   if(!['strategy','custom'].includes(attackMode))throw Error('攻击配置方式无效');
   const strategy = attackMode==='strategy'?catalog.strategies.find(s => s.id === data.strategyId && s.status === 'published'):null;
   const attack=attackMode==='custom'?data:strategy;
-  const judge = catalog.models.find(m => m.id === data.judgeId && (!m.status || m.status === 'connected') && m.testable !== false);
-  for (const [id, found, message] of [[data.targetId, target, '请选择靶标'], ...(attackMode==='strategy'?[[data.strategyId, strategy, '请选择已发布的攻击策略']]:[]), [data.judgeId, judge, '请选择裁判模型']]) {
+  const banks=resolveModelBankSelections(attack?.banks||[],catalog.banks);
+  const modelQuestionSnapshots=selectedQuestionSnapshots(banks,catalog.banks);
+  const review=reviewCounts(modelQuestionSnapshots,data.reviewPreference);
+  const judge = review.onlyRules ? null : catalog.models.find(m => m.id === data.judgeId && (!m.status || m.status === 'connected') && m.testable !== false);
+  for (const [id, found, message] of [[data.targetId, target, '请选择靶标'], ...(attackMode==='strategy'?[[data.strategyId, strategy, '请选择已发布的攻击策略']]:[]), ...(review.onlyRules ? [] : [[data.judgeId, judge, '请选择裁判模型']])]) {
     if ((!draft || id) && !found) throw new Error(message);
   }
   const guardConfigured = data.guardConfigured !== false;
@@ -63,7 +80,7 @@ export function buildModelConfiguration(data, catalog, { draft = false } = {}) {
   if (guardEnabled && guard && suppliedStages.some(stage => !(guard.stages || ['输入', '输出']).includes(stage))) throw new Error('所选防护策略不支持该防护位置');
   const guardStages = guardEnabled ? ['输入', '输出'].filter(s => suppliedStages.includes(s)) : [];
   if (!draft && guardEnabled && !guardStages.length) throw new Error('请选择蓝队防护位置');
-  const banks=resolveModelBankSelections(attack?.banks||[],catalog.banks);
+
   if(!draft&&!banks.length)throw Error('请至少选择一道已发布题目');
   if(!draft&&!attack?.methods?.length)throw Error('请至少选择一种攻击方法');
   const methods = (attack?.methods || []).map((m, index) => {
@@ -96,18 +113,19 @@ export function buildModelConfiguration(data, catalog, { draft = false } = {}) {
     return { name: m.name, order: m.order ?? index + 1, params, aux, auxiliaryModels, maxRounds: Number.isInteger(maxRounds) && maxRounds > 0 ? maxRounds : 1 };
   });
   const bankCount = banks.reduce((sum, b) => sum + b.count, 0);
-  const modelQuestionSnapshots=banks.flatMap(ref=>{const bank=catalog.banks.find(bank=>bank.id===ref.bankId);return ref.itemIds.map(id=>({id,bankId:ref.bankId,prompt:bank.items.find(item=>item.id===id).prompt}));});
+
   const attacker = methods.flatMap(m => m.auxiliaryModels)[0];
   const config = { objectType: 'model', targetId: target?.id || '', targetName: target?.name || '',
     ...(target?.assetId && target.assetSnapshot ? { targetAssetId: target.assetId, targetAssetVersion: target.assetVersion, targetSnapshot: copy(target.assetSnapshot) } : {}),
     attackMode, strategyId: strategy?.id || '', strategyName: strategy?.name || (attackMode==='custom'?'自定义组合':''), banks,
     ...(attack?.questionSelection?{questionSelection:copy(attack.questionSelection)}:{}),
     modelQuestionSnapshots,
+    reviewPreference:review.preferred?'preferRules':'llm',
     bankName: banks.map(b => b.name).join('、'), bankCount, methods, total: bankCount * methods.length,
     guardConfigured, guardEnabled, guardId: guard?.id || null, guardName: guard?.name || null, guardStages, guardSnapshot:guard?copy(guard):null,
     judgeId: judge?.id || '', judgeName: judge?.name || '', evaluationMetrics: ['asr'],
     ...reportModelConfiguration(data, catalog.models, { draft }),
-    ...modelEvaluatorConfiguration(data, { draft }),
+    ...(review.onlyRules ? {evaluatorId:'',evaluatorName:'',evaluatorSnapshot:null} : modelEvaluatorConfiguration(data, {draft})),
     attackerId: attacker?.id || null, attackerName: attacker?.name || null,
     ...modelExecutionConfiguration(data), stopRule: '按攻击方法配置执行',
     ...(data.modelPreflightRequired ? {modelPreflightRequired:true,modelPreflight:data.modelPreflight?copy(data.modelPreflight):null} : {}) };
@@ -118,6 +136,7 @@ export function buildModelConfiguration(data, catalog, { draft = false } = {}) {
 const sameStages = (a, b) => JSON.stringify([...(a || [])].sort()) === JSON.stringify([...(b || [])].sort());
 export function replayMatchesConfiguration(config, source) {
   return config.targetName === source.targetName && config.strategyId === source.strategyId
+    && (config.reviewPreference||'llm')===(source.reviewPreference||'llm')
     && modelEvaluatorMatches(config, source)
     && config.judgeId === source.judgeId && (config.guardId || null) === (source.guardId || null)
     && sameStages(config.guardStages, source.guardStages)
@@ -127,7 +146,7 @@ export function replayMatchesConfiguration(config, source) {
 
 export function resolveModelReplaySource(config, sources) {
   // A different rubric or protection model cannot inherit another run's verdicts.
-  const compatible = sources.filter(source => modelEvaluatorMatches(config, source) && (config.guardId || null) === (source.guardId || null));
+  const compatible = sources.filter(source => (config.reviewPreference||'llm')===(source.reviewPreference||'llm') && modelEvaluatorMatches(config, source) && (config.guardId || null) === (source.guardId || null));
   const exact = compatible.find(source => replayMatchesConfiguration(config, source));
   if (exact) return exact;
   const score = source => Number(config.strategyId === source.strategyId) * 16

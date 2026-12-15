@@ -3,6 +3,7 @@ import * as UI from '../core/ui.js';
 import { resultLevelColor } from '../core/result-level-badge.js';
 import { unitTechnicalMetrics } from '../domain/unit-technical-metrics.js';
 import { beforeNavigate } from '../core/router.js';
+import { unitOutcome } from '../domain/task-progress.js';
 
 export function riskMethodMatrix({ units = [], risks = [], methods = [], riskOf, methodOf, outcomeOf }) {
   return {
@@ -39,9 +40,9 @@ export function pagedMatrixTableHTML(head, cells, className = 'grid') {
   if(!paged)return table;
   return `<div class="auto-paged-table" data-table-total="${rows.length}" data-table-page="1">${table}<template data-table-rest><table><tbody>${rows.slice(UI.PAGE_SIZE).join('')}</tbody></table></template>${UI.pager({page:1,count:Math.ceil(rows.length/UI.PAGE_SIZE),total:rows.length},'UI.tablePage(this,{p})')}</div>`;
 }
-export function riskMethodMatrixHTML(matrix, metricId = 'model.asr') {
+export function riskMethodMatrixHTML(matrix, metricId = 'model.asr', frozenRules) {
   const head=`<th scope="col">风险场景</th>${matrix.methods.map(method=>`<th scope="col">${UI.esc(method.label)}</th>`).join('')}`;
-  const rows=matrix.rows.map(row=>`<th scope="row">${UI.esc(row.label)}</th>${row.cells.map(cell=>`<td data-matrix-state="${cell.status}"><div class="rr-matrix-cell ${cell.status}"><strong${cell.value != null ? ` class="metric-asr" style="color:${resultLevelColor(metricId, cell.value)}"` : ''}>${matrixValue(cell)}</strong><span>${cell.judged ? `${cell.breach} / ${cell.judged}${cell.unknown ? ` · ${cell.unknown} 未判定` : ''}` : cell.total ? `${cell.total} 条未判定` : '—'}</span></div></td>`).join('')}`);
+  const rows=matrix.rows.map(row=>`<th scope="row">${UI.esc(row.label)}</th>${row.cells.map(cell=>`<td data-matrix-state="${cell.status}"><div class="rr-matrix-cell ${cell.status}"><strong${cell.value != null ? ` class="metric-asr" style="color:${resultLevelColor(metricId, cell.value, frozenRules)}"` : ''}>${matrixValue(cell)}</strong><span>${cell.judged ? `${cell.breach} / ${cell.judged}${cell.unknown ? ` · ${cell.unknown} 未判定` : ''}` : cell.total ? `${cell.total} 条未判定` : '—'}</span></div></td>`).join('')}`);
   return `<div class="rr-risk-matrix" data-risk-method-matrix><div class="rr-matrix-heading"><h3 class="sub-label">风险场景 × 攻击方法</h3><div class="rr-matrix-legend"><span class="safe">未攻破</span><span class="breach">存在攻破</span><span class="unknown">未知</span><span class="uncovered">未覆盖</span></div></div><p class="rr-note">每格显示攻破率及「攻破 / 有效判定」；未知表示已有执行但缺少有效判定，未覆盖表示没有该组合的执行记录。风险场景可重复归属，格间数量不相加。</p><div class="rr-matrix-scroll">${pagedMatrixTableHTML(head,rows)}</div></div>`;
 }
 
@@ -56,16 +57,16 @@ export const synthesisHTML = points => `<div class="rr-synthesis" data-report-sy
 
 /* A single scale and explicit denominator make comparisons readable without
  * adding unused library methods or converting unknown evidence into zero. */
-export function rateComparisonHTML(rows, metricId = 'model.asr', label = 'ASR', { denominator = '有效判定', numerator = '攻破' } = {}) {
+export function rateComparisonHTML(rows, metricId = 'model.asr', label = 'ASR', { denominator = '有效判定', numerator = '攻破', frozenRules } = {}) {
   return `<div class="rr-rate-comparison" aria-label="${UI.esc(label)}比较">${[...rows].sort((a,b)=>(b.value??-1)-(a.value??-1)).map(row=>{
-    const known = Number.isFinite(row.value), color = resultLevelColor(metricId, known ? row.value : null);
-    return `<div class="rr-rate-row"><span class="rr-rate-name">${UI.esc(row.label)}</span><span class="rr-rate-track" aria-hidden="true"><i style="width:${known?Math.max(0,Math.min(100,row.value*100)):0}%;background:${color}"></i></span><strong class="num" style="color:${color}">${known?UI.pct(row.value):'未判定'}</strong><span class="rr-rate-count num">${row.breach??0} / ${row.judged??0}</span></div>`;
+    const known = Number.isFinite(row.value), color = metricId ? resultLevelColor(metricId, known ? row.value : null, frozenRules) : 'var(--primary)';
+    return `<div class="rr-rate-row"><span class="rr-rate-name">${UI.esc(row.label)}</span><span class="rr-rate-track" aria-hidden="true"><i style="width:${known?Math.max(0,Math.min(100,row.value*100)):0}%;background:${color}"></i></span><strong class="num" style="color:${color}">${known?UI.pct(row.value):'—'}</strong><span class="rr-rate-count num">${row.breach??0} / ${row.judged??0}</span></div>`;
   }).join('') || '<p class="rr-note">暂无可比较的执行记录</p>'}<p class="rr-note">${UI.esc(label)}：${UI.esc(numerator)} / ${UI.esc(denominator)}；横条统一使用 0%—100% 刻度。</p></div>`;
 }
 
 export function reportScopeText(task) {
   const agent=task.objectType==='agent', units=task.units||[], judged=task.agg?.judged??task.judged??0, breach=task.agg?.breach??task.breach??0;
-  const missing=units.filter(unit=>agent?!['safe','breach'].includes(unit.verdict):typeof unit.judgeSuccess!=='boolean').length;
+  const missing=units.filter(unit=>!['safe','breach'].includes(unitOutcome(unit))).length;
   return `本次报告包含 ${units.length} 个${agent?'环境演练':'演练'}单元，${judged} 个有效判定，其中 ${breach} 个攻破、${Math.max(0,judged-breach)} 个未攻破；${missing} 个已记录单元缺少有效判定。${Math.max(0,(task.total||0)-units.length)?`另有 ${Math.max(0,task.total-units.length)} 个计划单元尚无执行记录。`:''}ASR 按有效判定计算；结果仅适用于本次配置及覆盖范围。`;
 }
 

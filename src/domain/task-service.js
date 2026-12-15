@@ -8,7 +8,8 @@ import { buildReplayEvents, projectReplay } from './task-replay.js';
 import { replayMatchesConfiguration, resolveModelReplaySource } from './task-configuration.js';
 import { resolveAgentReplaySource, agentReplayEvaluationSource, projectAgentEvaluationUnits } from './agent-replay-source.js';
 import { modelEvaluatorConfiguration, modelEvaluatorSnapshot, markModelEvaluatorUsed } from './model-evaluators.js';
-import { attachTaskClassification } from './task-classification.js';
+import { attachTaskClassification, selectTaskClassification } from './task-classification.js';
+import { captureResultLevelRules } from './result-level-rules.js';
 
 export function createTaskService({ modelTasks, modelUnits, agentTasks, agentUnits, nowText, modelConfiguration, agentConfiguration, assertStrategyAvailable, assertTargetAvailable, captureClassification, copyDependencies, captureCopyDependencies, repository: getRepository = taskRepository }) {
   const replaySources = new Map();
@@ -117,12 +118,44 @@ export function createTaskService({ modelTasks, modelUnits, agentTasks, agentUni
       'banks', 'guardConfigured', 'guardEnabled', 'evaluationMetrics', 'maxRounds', 'stopRule', 'injectionSurfaceIds', 'requestedSurfaces',
       'judgeProvenance', 'evaluationBasis', 'executionBudgetNote', 'evaluationMode', 'evalStrategy', 'evaluationProvenance', 'executionIntent',
       'targetImage', 'targetModelId', 'targetModelName', 'targetModelApi', 'targetModelSnapshot', 'exerciseMode', 'attackTemplateId', 'attackTemplateName', 'attackTemplateSnapshot',
-      'attackerModelApi', 'questionIds', 'questionSnapshots', 'sandboxValidationRequired', 'sandboxValidation', 'agentPreflightRequired', 'agentPreflight', 'modelPreflightRequired', 'modelPreflight', 'evaluatorId', 'evaluatorName', 'evaluatorSnapshot', 'attackMode', 'questionSelection', 'modelQuestionSnapshots'];
+      'attackerModelApi', 'questionIds', 'questionSnapshots', 'sandboxValidationRequired', 'sandboxValidation', 'agentPreflightRequired', 'agentPreflight', 'modelPreflightRequired', 'modelPreflight', 'evaluatorId', 'evaluatorName', 'evaluatorSnapshot', 'attackMode', 'questionSelection', 'modelQuestionSnapshots', 'reviewPreference'];
     const config = Object.fromEntries(keys.filter((key) => source[key] !== undefined).map((key) => [key, copyTaskValue(source[key])]));
     if (source.methods) config.methods = copyTaskValue(source.methods);
     if (source.objectType !== 'agent' && !config.evaluatorSnapshot) Object.assign(config, modelEvaluatorConfiguration(config));
     config.stopRule ||= '按攻击方法配置结束';
     return config;
+  }
+
+  function frozenTaskConfiguration(config, { previous, sourceUnits = [], capturedAt = taskNow() } = {}) {
+    // The first successful save/copy is creation. Subsequent draft edits and
+    // Start only select from this baseline, never read the current tag catalog.
+    const classificationCatalogSnapshot = previous?.classificationCatalogSnapshot || previous?.classificationSnapshot
+      || captureClassification?.(config, { sourceUnits, capturedAt, allResources: true });
+    const classificationSnapshot = selectTaskClassification(config, classificationCatalogSnapshot, { sourceUnits });
+    return {
+      resultLevelRulesSnapshot: copyTaskValue(Array.isArray(previous?.resultLevelRulesSnapshot) ? previous.resultLevelRulesSnapshot : captureResultLevelRules()),
+      ...(classificationCatalogSnapshot ? { classificationCatalogSnapshot: copyTaskValue(classificationCatalogSnapshot) } : {}),
+      ...(classificationSnapshot ? { classificationSnapshot } : {}),
+    };
+  }
+
+  function rawUnitsFor(source, type) {
+    return (type === 'agent' ? agentUnits : modelUnits).filter(unit => unit.taskId === (source?.sourceTaskId || source?.id));
+  }
+
+  function initializeStoredTaskSnapshots() {
+    // Older injected repositories may predate snapshots. Migrate once at app
+    // initialization, using saved/archived labels instead of today's library.
+    const repository = getRepository();
+    for (const record of repository.list(undefined, { includeDeleted: true })) {
+      if (Array.isArray(record.resultLevelRulesSnapshot) && record.classificationCatalogSnapshot) continue;
+      const source = rawSource(record.sourceTaskId, record.objectType);
+      const baseline = record.classificationCatalogSnapshot || record.classificationSnapshot || source?.classificationSnapshot
+        || { version: 2, kind: record.objectType === 'agent' ? 'environment' : 'question', capturedAt: record.createdAt || taskNow(), dimensions: [{ id: 'business', name: '业务类型' }, { id: 'risk', name: '风险场景' }], resources: [] };
+      repository.put({ ...record, ...frozenTaskConfiguration(record.configSnapshot || record, {
+        previous: { ...record, resultLevelRulesSnapshot: Array.isArray(record.resultLevelRulesSnapshot) ? record.resultLevelRulesSnapshot : source?.resultLevelRulesSnapshot || [], classificationCatalogSnapshot: baseline }, sourceUnits: rawUnitsFor(source, record.objectType), capturedAt: baseline.capturedAt,
+      }), classificationSnapshot: copyTaskValue(record.classificationSnapshot || baseline) });
+    }
   }
 
   function saveTask(data, { draft = false } = {}) {
@@ -178,6 +211,7 @@ export function createTaskService({ modelTasks, modelUnits, agentTasks, agentUni
           && JSON.stringify(nextInput.guardStages || []) === JSON.stringify(previousConfig.guardStages || []);
         if (!sameGuard) update(['guardEnabled', 'guardId', 'guardName', 'guardStages', 'guardSnapshot']);
         update(['guardConfigured']);
+        update(['reviewPreference']);
         update(['concurrency', 'maxTokens']);
         if(validated.modelPreflightRequired)update(['modelPreflightRequired', 'modelPreflight']);
       }
@@ -207,14 +241,17 @@ export function createTaskService({ modelTasks, modelUnits, agentTasks, agentUni
       const previousEntries = new Map(old.copyDependencySnapshot.entries.map(entry => [entry.key, entry]));
       copyDependencySnapshot.entries = copyDependencySnapshot.entries.map(entry => /^(攻击策略|策略选题|题目|题库):/.test(entry.key) && previousEntries.has(entry.key) ? previousEntries.get(entry.key) : entry);
     }
-    const record = { ...config, id, name, description: longText(data.description ?? data.desc ?? old?.description ?? '', '任务描述'),
+    const description = longText(data.description ?? data.desc ?? old?.description ?? '', '任务描述');
+    const createdAt = old?.createdAt || taskCreatedAt();
+    const frozenConfiguration = frozenTaskConfiguration(config, { previous: old, sourceUnits: rawUnitsFor(source, type), capturedAt: createdAt });
+    const record = { ...config, ...frozenConfiguration, id, name, description,
       sourceTaskId: source?.id || null, sourceStartedAt: source?.startedAt || null, sourceFinishedAt: source?.finishedAt || null,
       ...(selectedConfiguration ? { configurationMode: 'selected' } : {}),
       executionMode: 'replay', configSnapshot: copyTaskValue(config), status: 'draft',
       ...(copyDependencySnapshot ? { copyDependencySnapshot } : {}),
       ...(draft && (data.copyChanges || old?.copyChanges) ? { copyChanges: copyTaskValue(data.copyChanges || old.copyChanges) } : {}),
       wizardStep, wizardVisited,
-      createdAt: old?.createdAt || taskCreatedAt(), updatedAt: taskNow(), startedAt: '', finishedAt: '',
+      createdAt, updatedAt: taskNow(), startedAt: '', finishedAt: '',
       replayCursor: 0, replayIntervalMs: 650 };
     repository.put(record);
     notifyTasks(id, type);
@@ -246,6 +283,8 @@ export function createTaskService({ modelTasks, modelUnits, agentTasks, agentUni
       throw error;
     }
     delete config.classificationSnapshot;
+    delete config.classificationCatalogSnapshot;
+    delete config.resultLevelRulesSnapshot;
     if (Object.hasOwn(config, 'modelPreflight')) config.modelPreflight = null;
     if (type === 'agent') {
       config.sandboxValidationRequired = true;
@@ -259,12 +298,13 @@ export function createTaskService({ modelTasks, modelUnits, agentTasks, agentUni
     }
     const used = new Set([...modelTasks, ...agentTasks, ...repository.list()].filter(t => !repository.isDeleted(t.id)).map(t => t.name.toLowerCase()));
     const name = copyName(original.name, [...used]);
-    const copiedId = taskId(type), now = taskNow();
-    repository.put({ ...config, objectType: type, id: copiedId, name, description: original.description || original.desc || '',
+    const copiedId = taskId(type), now = taskNow(), createdAt = taskCreatedAt();
+    const frozenConfiguration = frozenTaskConfiguration(config, { sourceUnits: rawUnitsFor(original, type), capturedAt: createdAt });
+    repository.put({ ...config, ...frozenConfiguration, objectType: type, id: copiedId, name, description: original.description || original.desc || '',
       configurationMode: 'selected', configSnapshot: config, executionMode: 'replay', sourceTaskId: null,
       ...(captureCopyDependencies ? { copyDependencySnapshot: captureCopyDependencies(config, type) } : {}),
       ...(changes.length ? { copyChanges: copyTaskValue(changes) } : {}),
-      status: 'draft', wizardStep: 0, wizardVisited: 0, createdAt: taskCreatedAt(), updatedAt: now, startedAt: '', finishedAt: '',
+      status: 'draft', wizardStep: 0, wizardVisited: 0, createdAt, updatedAt: now, startedAt: '', finishedAt: '',
       replayCursor: 0, replayIntervalMs: 650 });
     notifyTasks(copiedId, type);
     return copiedId;
@@ -336,7 +376,7 @@ export function createTaskService({ modelTasks, modelUnits, agentTasks, agentUni
     }
     const bundle=sourceBundle(execution);
     if (type==='model' && execution.configSnapshot?.attackMode==='custom') execution={...execution,executionSnapshot:configurationOf(bundle.source)};
-    const startedAt=taskNow(),classificationSnapshot=captureClassification?.(execution.configSnapshot||execution,{sourceUnits:bundle.units,capturedAt:startedAt});
+    const startedAt=taskNow(),classificationSnapshot=selectTaskClassification(execution.configSnapshot||execution,execution.classificationCatalogSnapshot||execution.classificationSnapshot,{sourceUnits:bundle.units});
     const next = { ...execution, ...(classificationSnapshot?{classificationSnapshot}:{}), ...(executionTargetSnapshot ? { executionTargetSnapshot } : {}), status: 'running', startedAt, finishedAt: '', replayCursor: 1, updatedAt: taskNow() };
     getRepository().put(next);
     if (type === 'model') markModelEvaluatorUsed(next.configSnapshot || next);
@@ -420,6 +460,6 @@ export function createTaskService({ modelTasks, modelUnits, agentTasks, agentUni
     return () => { runtimeEnabled = false; [...taskTimers.keys()].forEach(clearTaskTimer); };
   }
 
-  return { projectTask, listTaskTemplates, saveTask, previewTaskCopy, copyTask, startTask, stopTask, deleteTask, restoreTask, subscribeTasks, advanceTaskReplay, initializeTaskRuntime };
+  return { projectTask, listTaskTemplates, saveTask, previewTaskCopy, copyTask, startTask, stopTask, deleteTask, restoreTask, subscribeTasks, advanceTaskReplay, initializeTaskRuntime, initializeStoredTaskSnapshots };
 }
 

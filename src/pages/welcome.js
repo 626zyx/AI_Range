@@ -50,7 +50,7 @@ export function rankedTaskResults(tasks, kind, descending = true, limit = 10) {
     return { ...task, asr: metric.denominator ? metric.value : null, breach: metric.numerator, judged: metric.denominator };
   }).filter(task => task.judged > 0 && Number.isFinite(task.asr)).sort((a, b) =>
     (descending ? b.asr - a.asr : a.asr - b.asr) || welcomeTaskTimestamp(b) - welcomeTaskTimestamp(a) || a.id.localeCompare(b.id)
-  ).slice(0, limit).map(task => ({ ...task, level: resolveResultLevel(`${kind}.asr`, task.asr) }));
+  ).slice(0, limit).map(task => ({ ...task, level: resolveResultLevel(`${kind}.asr`, task.asr, task.resultLevelRulesSnapshot ?? []) }));
 }
 
 const rankingControl = kind => `<div class="wb-rank-order" data-sort="${resultSort[kind] ? 'descending' : 'ascending'}">${UI.tableHeading({ title: '按 ASR 结果取任务 Top 10', sort: { direction: resultSort[kind] ? 'descending' : 'ascending', onclick: `App.wbTaskSort('${kind}')` } })}</div>`;

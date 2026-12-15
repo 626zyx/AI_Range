@@ -1,4 +1,5 @@
 import { generatedName } from '../domain/input-rules.js';
+import { reviewLines, reviewLinesHelp, questionReviewText } from '../domain/question-review.js';
 import * as UI from '../core/ui.js';
 import * as router from '../core/router.js';
 import * as store from '../domain/store.js';
@@ -34,6 +35,7 @@ export function listLibraryQuestions(dimensions = Tags.listTagDimensions()) {
       const status = bank.status === 'published' || published.has(Banks.modelQuestionIdentity(item)) ? 'published' : 'draft';
       return { ...copy(item), id: encodeURIComponent(bank.id) + ':' + (item.libraryKey ?? index), questionId: item.id || 'Q-' + (index + 1),
         title: item.prompt, bankId: bank.id, index, bank, status, source: bank.readOnly ? 'system' : 'custom',
+        reviewTerms: bank.readOnly ? [] : questionReviewText(item),
         business: bank.business ?? bank.industry ?? '', scenes: scenes(item), createdAt: bank.createdAt, updatedAt: bank.updatedAt || bank.createdAt,
         editable: !bank.readOnly && status === 'draft' };
     });
@@ -49,7 +51,7 @@ export function listQuestionGroups() {
   return Groups.listResourceGroups('question').reverse().sort((a,b)=>(Date.parse(b.createdAt)||0)-(Date.parse(a.createdAt)||0));
 }
 export function exportQuestionRows(rows) {
-  return JSON.stringify(rows.map(row=>({...Authoring.modelQuestionRecords([row.bank.items[row.index]])[0],id:row.questionId,business_type:row.tagNames.business,risk_scenarios:row.tagNames.risk,tags:row.tagNames})),null,2)+'\n';
+  return JSON.stringify(rows.map(row=>({...Authoring.modelQuestionRecords([row.bank.items[row.index]])[0],id:row.questionId,forbidden_content:row.reviewTerms,business_type:row.tagNames.business,risk_scenarios:row.tagNames.risk,tags:row.tagNames})),null,2)+'\n';
 }
 const question = id => listLibraryQuestions().find(row => row.id === id);
 function filteredQuestions(rows) {
@@ -96,6 +98,9 @@ export function questionLibraryPage() {
   const table = UI.table([
     {title:'<input type="checkbox" aria-label="全选当前页题目" '+(checked?'checked':'')+' onchange="App.qlSelectPage(this.checked)">',raw:true,width:'42px',render:row=>'<input type="checkbox" aria-label="选择题目 '+e(row.title)+'" '+(selectedQuestions.has(row.id)?'checked':'')+' onchange="'+e('App.qlSelect('+JSON.stringify(row.id)+',this.checked)')+'">'},
     { title: '题目', width:'260px',cls:'ql-title-cell',render: row => '<span class="ql-cell-text">'+e(row.title)+'</span>' },
+    { title: '支持规则评估', width:'126px', render:row=>row.reviewTerms.length
+      ? UI.linkBtn('是（'+row.reviewTerms.length+' 条）',{onclick:call('qlReviewDetails',row.id),title:'查看禁止内容'})
+      : '<span class="faint">否</span>' },
     { title: '来源', width: '75px', render: row => UI.badge(row.source === 'system' ? '系统' : '自建', row.source === 'system' ? 'blue' : 'gray') },
     { title: '业务类型', width: '130px', render: row => tagText(row.tagNames.business) },
     { title: '风险场景', width: '180px', render: row => tagText(row.tagNames.risk) },
@@ -114,7 +119,7 @@ function editQuestion(id) {
   if (id && !row) return UI.toast('题目不存在');
   if (row && !row.editable) return UI.toast('已发布题目只读');
   questionEditor = row ? { id, bankId: row.bankId, index: row.index } : {};
-  UI.drawer(row ? '编辑题目' : '新增题目', '<div class="ql-form"><label class="field"><span>题目内容 *</span><textarea id="ql-prompt" rows="9">' + e(row?.title || '') + '</textarea></label><p class="faint">保存后可在列表的“编辑标签”中设置业务类型、风险场景等标签，标签可以留空。</p><p id="ql-error" class="ql-error" role="alert"></p></div>', UI.btn('取消', { onclick: 'UI.closeDrawer()' }) + UI.btn('保存草稿', { kind: 'primary', onclick: 'App.qlSave()' }));
+  UI.drawer(row ? '编辑题目' : '新增题目', '<div class="ql-form"><label class="field"><span>题目内容 *</span><textarea id="ql-prompt" rows="5">' + e(row?.title || '') + '</textarea></label><label class="field"><span>禁止内容（选填）</span><textarea id="ql-terms" rows="3" placeholder="每行填写一条">'+e(row.reviewTerms.join('\n'))+'</textarea><small class="qi-help">'+e(reviewLinesHelp)+'</small></label><p class="faint">保存后可在列表的“编辑标签”中设置业务类型、风险场景等标签，标签可以留空。</p><p id="ql-error" class="ql-error" role="alert"></p></div>', UI.btn('取消', { onclick: 'UI.closeDrawer()' }) + UI.btn('保存草稿', { kind: 'primary', onclick: 'App.qlSave()' }));
 }
 function replaceDraftItem(row, replacement) {
   const record = Banks.getModelBank(row.bankId);
@@ -292,12 +297,19 @@ export const actions = {
   qlFilter(key, value) { if (!['query', 'source', 'scene', 'business', 'status'].includes(key)) return; if(['business','scene'].includes(key)){const dimension=key==='scene'?'risk':'business';view.tagSelection={...view.tagSelection,[dimension]:value?[value]:[]};}else view[key] = value; UI.resetPage('question-library'); refresh(); if (key === 'query') { const input = document.getElementById('ql-query'); input?.focus(); input?.setSelectionRange(value.length, value.length); } },
   qlDimensionFilter(dimension,value){if(!Tags.listTagDimensions().some(d=>d.id===dimension&&!d.system))return;view.tagSelection={...view.tagSelection,[dimension]:value?[value]:[]};UI.resetPage('question-library');refresh();},
   qlEdit: editQuestion,
+  qlReviewDetails(id) {
+    const row=question(id);
+    if (!row?.reviewTerms.length) return;
+    UI.drawer('禁止内容',`<div class="ql-form"><div class="field"><span>题目内容</span><p class="ql-full-prompt">${e(row.title)}</p></div>
+      <div class="field"><span>禁止内容（${row.reviewTerms.length} 条）</span><ol class="ql-terms-list">${row.reviewTerms.map(term=>'<li>'+e(term)+'</li>').join('')}</ol></div></div>`,UI.btn('关闭',{onclick:'UI.closeDrawer()'}));
+  },
   qlSave() { if (!questionEditor) return; try {
     const prompt = text('ql-prompt');
     if (!prompt) throw Error('请填写题目内容');
     const row = questionEditor.id ? question(questionEditor.id) : null;
     if (questionEditor.id && !row?.editable) throw Error('题目已变化，请重新打开草稿');
     const item = { ...(row ? copy(row.bank.items[row.index]) : {scene:'',scenes:[]}), prompt };
+    item.sourceRecord={...item.sourceRecord,forbidden_content:reviewLines(text('ql-terms'))};
     if (row) replaceDraftItem(row, item);
     else Banks.saveModelBankDraft({ name: generatedName(prompt), business:'', items: [item], questionLibraryEntry: true });
     questionEditor = null; UI.closeDrawer(); resetQuestionView(); refresh(); UI.toast('题目草稿已保存');

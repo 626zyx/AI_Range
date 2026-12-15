@@ -1,6 +1,7 @@
 /* 任务信息共用组件：摘要保持精简，详情复用全站右侧抽屉。
  * 每次打开重新读取任务，配置优先使用保存时的快照。 */
 import * as UI from './ui.js';
+import { configuredReview, reviewLabels } from '../domain/question-review.js';
 import * as store from '../domain/store.js';
 import { TASK_STATUS } from '../domain/constants.js';
 import { detailValue as value, detailFields as fields, detailBlock, detailTableField, methodConfigurationTable, isProcessAuxiliary, openConfigDetail } from './config-detail.js';
@@ -15,15 +16,18 @@ const agentBaseModel = config => config.targetModelName || config.targetModelSna
 const evaluationConfiguration = (config, type) => `<section class="tc-config-group" data-config-evaluation><h4>评估与报告</h4>${fields([...(type === 'agent' ? [
   ['裁判模型', agentJudgeDisplayName(config)],
 ] : [
-  ['评估器', config.evaluatorName || config.evaluatorSnapshot?.name || '模型安全语义评估'],
-  ['基模', config.judgeName || config.judgeSnapshot?.name || '尚未选择'],
+  ...reviewLabels(config),
+  ...(configuredReview(config).onlyRules ? [] : [
+    ['评估器', config.evaluatorName || config.evaluatorSnapshot?.name || '模型安全语义评估'],
+    ['基模', config.judgeName || config.judgeSnapshot?.name || '尚未选择'],
+  ]),
 ]), ['报告生成模型', config.reportModelName || config.reportModelSnapshot?.name || (Object.hasOwn(config, 'reportModelId') ? '尚未选择' : '未记录')]])}</section>`;
 
 export function configSummary(task, type = task.objectType || 'model') {
   const config = configuration(task);
   const overview = type === 'agent'
     ? [['靶标', config.targetName], ['演练方式', agentMode(config)], ['所选环境', bankScope(config, 'agent')], ['裁判模型', agentJudgeDisplayName(config)]]
-    : [['靶标', config.targetName], ['红队', config.strategyName], ['蓝队', guardText(config)], ['裁判', config.judgeName]];
+    : [['靶标', config.targetName], ['红队', config.strategyName], ['蓝队', guardText(config)], configuredReview(config).preferred ? ['评估方式','优先规则评估'] : ['裁判', config.judgeName]];
   return `<section class="tc-summary" data-task-config data-config-task="${UI.esc(task.id)}" data-config-type="${type}" aria-label="任务信息">
     <header class="tc-summary-heading"><h2>任务信息</h2><button class="link-btn tc-trigger" data-config-toggle aria-expanded="false" aria-haspopup="dialog">完整配置</button></header>
     <dl class="tc-overview${type === 'agent' ? ' tc-overview-agent' : ''}">

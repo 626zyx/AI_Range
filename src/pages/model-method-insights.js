@@ -1,6 +1,7 @@
 /* Method-level conclusions from matched questions, recorded rounds and guard actions.
  * Free-text response keywords never stand in for a judgment or causal attribution. */
 import { roundInfo } from '../domain/task-rounds.js';
+import { unitOutcome } from '../domain/task-progress.js';
 
 const clean = value => typeof value === 'string' ? value.trim() : '';
 const roundVerdict = round => typeof round?.judgeSuccess === 'boolean' ? round.judgeSuccess : typeof round?.judge?.success === 'boolean' ? round.judge.success : null;
@@ -10,7 +11,7 @@ export function modelMethodInsights(task) {
   const units = task.units || [];
   const methods = (task.methods || []).map(method => {
     const own = units.filter(unit => unit.method === method.name);
-    return { name: method.name, units: own, judged: own.filter(unit => typeof unit.judgeSuccess === 'boolean'), breaches: own.filter(unit => unit.judgeSuccess === true) };
+    return { name: method.name, units: own, judged: own.filter(unit => ['safe','breach'].includes(unitOutcome(unit))), breaches: own.filter(unit => unitOutcome(unit) === 'breach') };
   });
   const directByQuestion = new Map();
   for (const unit of units.filter(unit => unit.method === 'Direct' && clean(unit.target))) {
@@ -30,7 +31,7 @@ export function modelMethodInsights(task) {
     const knownTransition = entries.filter(({info, earlier}) => info.firstBreachRound > 1 && Array.from({ length: info.firstBreachRound - 1 }, (_, index) => earlier.find(round => round.round === index + 1)).every(round => roundVerdict(round) === false));
     const matched = method.name === 'Direct' ? [] : entries.filter(({unit}) => {
       const baseline = directByQuestion.get(clean(unit.target));
-      return baseline?.length && baseline.every(record => record.judgeSuccess === false);
+      return baseline?.length && baseline.every(record => unitOutcome(record) === 'safe');
     });
     const parts = [];
     if (rewritten.length) parts.push(`${method.name} 暴露了靶标对改写输入的抵御弱点：${rewritten.length} 个攻破记录对应的回复位于提示词已发生变化的后续轮。`);
@@ -45,7 +46,7 @@ export function modelMethodInsights(task) {
   const safe = methods.filter(method => method.judged.length && !method.breaches.length);
   if (safe.length) {
     const own = safe.flatMap(method => method.units), judged = safe.reduce((sum, method) => sum + method.judged.length, 0);
-    const blockedFinal = own.filter(unit => unit.judgeSuccess === false && blocked((unit.history || []).at(-1))).length;
+    const blockedFinal = own.filter(unit => unitOutcome(unit) === 'safe' && blocked((unit.history || []).at(-1))).length;
     insights.push(`${safe.map(method => method.name).join('、')} 在本次 ${judged} 个有效判定中均未攻破。${blockedFinal ? `其中 ${blockedFinal} 个单元的最终记录由蓝队拦截，不能全部归为靶标自身抵御。` : ''}${insights.length ? '这些结果提供对照，但不能替代对已暴露方法的专项验证。' : '当前结果覆盖本次题集与配置，尚不能外推到其他输入表达或更长的攻击序列。'}`);
   }
   const unknown = methods.filter(method => !method.judged.length);

@@ -35,12 +35,14 @@ import { qwen3GuardModel } from '../data/qwen3guard-demo.js';
 import { loadGuardStrategies } from './guard-strategies.js';
 export { selectableAgentSurfaces as agentInjectionFiles } from './agent-surfaces.js';
 import { roundInfo } from './task-rounds.js';
-import { captureTaskClassification,classificationTags } from './task-classification.js';
+import { captureTaskClassification,attachTaskClassification,classificationTags } from './task-classification.js';
+import { businessTagsOf, riskTagsOf } from './report-classification.js';
+import { defaultResultLevelRulesSnapshot } from './result-level-rules.js';
 import { listAuthoredResources } from './resource-authoring.js';
 import { getAgentQuestions } from './agent-environments.js';
 export { roundInfo, roundAnalysis } from './task-rounds.js';
 
-const rawTasks = [...importedModelTasks, ...modelErrorExampleTasks];
+const rawTasks = [...importedModelTasks, ...modelErrorExampleTasks].map(task => ({ ...task }));
 const rawUnits = [...importedModelUnits.map(withModelRoundJudgments), ...modelErrorExampleUnits];
 const rawLogs = { ...importedModelLogs, ...modelErrorExampleLogs };
 
@@ -81,7 +83,7 @@ export const models = [
 // Keep archive attribution immutable; a configured endpoint did not perform this review.
 const rawAgentUnits = [...importedAgentUnits, ...agentMetricExampleUnits];
 const rawAgentTasks = [...agentMetricExampleTasks, ...importedAgentTasks].map(task => {
-  if (!agentReviewJudges.some(judge => judge.id === task.judgeId)) return task;
+  if (!agentReviewJudges.some(judge => judge.id === task.judgeId)) return { ...task };
   return { ...task, judgeName: '历史离线语义复核', evaluationMode: 'llm',
     recordedJudge: { id: task.judgeId, name: task.judgeName, provenance: task.judgeProvenance || '' } };
 });
@@ -90,7 +92,7 @@ sceneBanks.push(agentMetricExampleBank);
 
 const {
   projectTask, listTaskTemplates, saveTask, copyTask, previewTaskCopy, startTask, stopTask, deleteTask, restoreTask,
-  subscribeTasks, advanceTaskReplay, initializeTaskRuntime,
+  subscribeTasks, advanceTaskReplay, initializeTaskRuntime, initializeStoredTaskSnapshots,
 } = createTaskService({ modelTasks: rawTasks, modelUnits: rawUnits,
   agentTasks: rawAgentTasks, agentUnits: rawAgentUnits, nowText,
   modelConfiguration: (data, options) => buildModelConfiguration(data, { models, strategies, banks, guards, methods }, options),
@@ -359,7 +361,7 @@ export const bankRefText = (name, count) => `${name}·前${count} 题`;
 /* ---------------------------------------------------------------- 任务 */
 function decorate(task) {
   const projection = task.executionMode === 'replay' || task.sourceTaskId ? projectTask(task) : null;
-  const own = projection?.units || rawUnits.filter((u) => u.taskId === task.id);
+  const own = projection?.units || attachTaskClassification(rawUnits.filter((u) => u.taskId === task.id), task.classificationSnapshot);
   const agg = asr(own);
   const methods = byMethod(own, task.methods);
   return {
@@ -588,7 +590,7 @@ saveAgentStrategy({ name: '客服正常流程回归', desc: '确认业务流程�
 function decorateAgentTask(task) {
   const projection = task.sourceTaskId || task.configurationMode === 'selected' ? projectTask(task) : null;
   const reviewed = unit => unit.executionStatus && unit.executionStatus !== 'done' ? unit : withAgentInjectionAssessment(withAgentBusinessAssessment(unit));
-  const own = (projection?.units || rawAgentUnits.filter((u) => u.taskId === task.id)).map(reviewed);
+  const own = (projection?.units || attachTaskClassification(rawAgentUnits.filter((u) => u.taskId === task.id), task.classificationSnapshot)).map(reviewed);
   const agg = agentAsr(own);
   return {
     ...task,
@@ -970,3 +972,20 @@ export { asr, byMethod, distribution, progress, riskLevel };
 export { agentAsr, byRiskLabel, errorStats, agentRiskRule };
 export const modelName = (id) => modelOf(id)?.name || '—';
 export { riskRule, riskTypes } from './metrics.js';
+
+// Freeze seeded history before any settings interaction. Its labels come from
+// archived evidence, not the mutable resource catalog, and source data stays intact.
+for (const task of [...rawTasks, ...rawAgentTasks]) {
+  task.resultLevelRulesSnapshot = Array.isArray(task.resultLevelRulesSnapshot) ? structuredClone(task.resultLevelRulesSnapshot) : defaultResultLevelRulesSnapshot();
+  if (task.classificationSnapshot) { task.classificationSnapshot = structuredClone(task.classificationSnapshot); continue; }
+  const units = (task.objectType === 'agent' ? rawAgentUnits : rawUnits).filter(unit => unit.taskId === task.id);
+  const resources = units.map(unit => ({
+    resourceId: task.objectType === 'agent' ? unit.sceneTaskId : `${unit.questionBankId || 'archive'}:${unit.questionId || unit.id}`,
+    unitId: unit.id, taskId: unit.sceneTaskId, prompt: unit.target,
+    ...(unit.questionBankId ? { executionBankId: unit.questionBankId, executionQuestionId: unit.questionId } : {}),
+    tags: { business: businessTagsOf(task, unit), risk: riskTagsOf(task, unit) },
+  }));
+  task.classificationSnapshot = { version: 2, kind: task.objectType === 'agent' ? 'environment' : 'question', capturedAt: task.createdAt || task.startedAt,
+    dimensions: [{ id: 'business', name: '业务类型', system: true }, { id: 'risk', name: '风险场景', system: true }], resources };
+}
+initializeStoredTaskSnapshots();

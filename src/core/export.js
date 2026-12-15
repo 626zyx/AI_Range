@@ -1,4 +1,5 @@
-/* 导出：Word / PDF 结果分析与 JSON 模型明细。通用下载与报告工具由模型、Agent 演练共用。
+import { modelDetailsCsv } from '../domain/model-detail-csv.js';
+/* 导出：Word / PDF 结果分析与 JSON / CSV 模型明细。通用下载与报告工具由模型、Agent 演练共用。
  * PDF 由 Markdown 转成的简单 HTML 经浏览器打印生成；传入 html 时直接打印该 HTML（带站点样式）。 */
 import * as UI from './ui.js';
 import { createWordBlob } from './word-export.js';
@@ -13,8 +14,9 @@ export function downloadBlob(name, blob) {
 }
 
 export function exportRecords(name, records, format = 'json') {
-  if (format !== 'json') throw new Error('明细仅支持 JSON 格式');
   if (!Array.isArray(records)) throw new TypeError('导出明细必须为数组');
+  if (format === 'csv') return downloadBlob(name + '.csv', new Blob([modelDetailsCsv(records)], { type: 'text/csv;charset=utf-8' }));
+  if (format !== 'json') throw new Error('明细仅支持 JSON 或 CSV 格式');
   const content = JSON.stringify(records, null, 2);
   return downloadBlob(`${name}.json`, new Blob([content], {
     type: 'application/json;charset=utf-8',
@@ -72,6 +74,17 @@ export function printPdf(title, md, html) {
     table{border-collapse:collapse;width:100%}th,td{border:1px solid #e2e7ee;padding:4px 8px;text-align:left}th{background:#f8fafc}
     pre{white-space:pre-wrap;background:#f8fafc;padding:8px;border-radius:4px;font-size:11px}.li{margin:2px 0}
   </style></head><body>${html || mdToHtml(md)}</body></html>`);
+  // Reports export their full data set, including rows kept off the live page.
+  // Expand only the print copy so page navigation and selection stay unchanged.
+  for(const table of d.querySelectorAll('.auto-paged-table')){
+    const body=table.querySelector(':scope > .table-wrap > table > tbody');
+    const rest=table.querySelector(':scope > template[data-table-rest]');
+    if(!body||!rest)continue;
+    const rows=[...body.children,...rest.content.querySelectorAll('tbody > tr')]
+      .sort((a,b)=>Number(a.dataset.tableRowIndex)-Number(b.dataset.tableRowIndex));
+    body.replaceChildren(...rows);
+    rest.remove();table.querySelector(':scope > .pager')?.remove();
+  }
   d.close();
   UI.toast('已打开打印窗口，请选择「另存为 PDF」');
 }

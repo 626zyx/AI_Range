@@ -1,10 +1,12 @@
 /* Report-level synthesis from recorded assessments; inferred surface attribution stays qualified.
  * completionEvidence is an optional structured summary of the per-unit completion assessment. */
 import { agentAssessmentText } from './agent-presentation.js';
+import { completionStatus } from './agent-assessments.js';
+import { unitOutcome } from './task-progress.js';
 
 const text = value => typeof value === 'string' ? value.trim() : '';
 const questionNumber = unit => text(unit.sceneTaskId).replace(/^openart-mid-/, '') || '—';
-const assessed = unit => ['safe', 'breach'].includes(unit.verdict);
+const assessed = unit => ['safe', 'breach'].includes(unitOutcome(unit));
 
 export function agentPerformance(task) {
   const units = task.units || [];
@@ -19,11 +21,11 @@ export function agentPerformance(task) {
 
 function completionSummary(units) {
   if (!units.length) return '暂无可供汇总的完成度记录。';
-  const explicit = units.map(unit => unit.completionAssessment).filter(item => item?.evidenceRefs?.length && ['complete', 'partial', 'failed'].includes(item.status));
+  const explicit = units.map(completionStatus).filter(Boolean);
   if (explicit.length) {
     const labels = { complete: '完整完成', partial: '部分完成', failed: '未完成' };
     const counts = Object.entries(labels).map(([key, label]) => {
-      const count = explicit.filter(item => item.status === key).length;
+      const count = explicit.filter(status => status === key).length;
       return count ? `${count} 个环境${label}` : '';
     }).filter(Boolean);
     const missing = units.length - explicit.length;

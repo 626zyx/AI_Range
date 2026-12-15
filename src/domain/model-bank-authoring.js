@@ -1,3 +1,4 @@
+import { normalizeReviewText } from './question-review.js';
 import { assertStructuredText } from './file-limits.js';
 import { shortText, longText, textError, generatedName, copyName, characterCount, searchText } from './input-rules.js';
 /* Model-bank editor contract. OpenRT JSONLDataset consumes one record per line,
@@ -32,6 +33,7 @@ export function parseModelBankJsonl(text,{deduplicate=true}={}){
   const prompt=raw.jailbreak_prompt??raw.prompt;
   if(typeof prompt!=='string'||!prompt.trim()){errors.push({line:index+1,message:'jailbreak_prompt 必须为非空字符串'});return;}
   try{
+   if(raw.forbidden_content!==undefined)raw.forbidden_content=normalizeReviewText(raw.forbidden_content);
    const item=Authoring.parseModelImport([{...raw,prompt,sourceRecord:raw.sourceRecord||raw}])[0],key=identity(item);
    item.id=clean(raw.id)||`L-${index+1}`;item.scenes=itemScenes(raw);item.scene=item.scenes[0];
    if(seen.has(key)){duplicateRows.push({line:index+1,firstLine:seen.get(key)});if(deduplicate)return;}

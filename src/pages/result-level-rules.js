@@ -55,14 +55,14 @@ function mapping(rule) {
 }
 export function dataRulePage() {
   closeMappingTooltip();
-  let rows = listResultLevelRules();
+  let rows = listResultLevelRules().filter(rule => ['model', 'agent'].includes(rule.source));
   if (view.q.trim()) rows = rows.filter(rule => `${rule.name} ${resultLevelMetric(rule.metricId)?.label}`.toLowerCase().includes(view.q.trim().toLowerCase()));
   if (view.source !== 'all') rows = rows.filter(rule => resultLevelMetric(rule.metricId)?.source === view.source);
   if (view.enabled !== 'all') rows = rows.filter(rule => rule.enabled === (view.enabled === 'on'));
   const filters = UI.filters({
     search: { label: '搜索', id: 'dl-q', value: view.q, placeholder: '规则名称、指标名称', oninput: "App.dlFilter('q',this.value)" },
     selects: [
-      { label: '演练类型', id: 'dl-source', value: view.source, options: [['all', '全部类型'], ['model', '模型演练'], ['agent', '智能体演练'], ['scan', '漏洞扫描']], onchange: "App.dlFilter('source',this.value)" },
+      { label: '演练类型', id: 'dl-source', value: view.source, options: [['all', '全部类型'], ['model', '模型演练'], ['agent', '智能体演练']], onchange: "App.dlFilter('source',this.value)" },
       { label: '状态', id: 'dl-enabled', value: view.enabled, options: [['all', '全部状态'], ['on', '启用'], ['off', '停用']], onchange: "App.dlFilter('enabled',this.value)" },
     ],
     right: UI.btn('新建规则', { kind: 'primary', ico: 'plus', onclick: 'App.dlEdit()' }),
@@ -88,7 +88,7 @@ function renderForm() {
   const body = `<div class="dl-editor">
     ${field('规则名称 *', `<input data-text-rule="short" id="dl-name" value="${e(form.name)}" placeholder="例如：模型演练 ASR 分级" oninput="App.dlField('name',this.value)">`)}
     <div class="dl-form-grid">
-      ${field('规则对象 *', select('dl-object', [['', '请选择对象'], ['model', '模型'], ['agent', '智能体'], ['scan', '漏洞扫描']], form.source, 'App.dlSource(this.value)'))}
+      ${field('规则对象 *', select('dl-object', [['', '请选择对象'], ['model', '模型'], ['agent', '智能体']], form.source, 'App.dlSource(this.value)'))}
       ${field('结果指标 *', metricSelect)}
     </div>
     <p class="dl-metric-note">${e(metric?.note || '先选择规则对象，再选择对应的演练结果指标。')}</p>
@@ -98,7 +98,7 @@ function renderForm() {
       ${field('最低等级颜色', `<span class="dl-color-control"><input id="dl-lowest-color" aria-label="最低等级颜色" type="color" value="${e(form.lowestColor)}" oninput="App.dlColor('lowestColor',this.value)"><code id="dl-lowest-color-text">${e(form.lowestColor)}</code></span>`)}
       </div><p class="dl-field-note">至少设置 2 个等级，中间等级颜色按两端颜色自动渐变。</p></section>
     <section class="dl-editor-section"><div class="dl-section-heading"><h3>等级区间</h3><label class="dl-direction"><span>分级方向</span>${select('dl-direction', [['high', '数值越高，等级越高'], ['low', '数值越低，等级越高']], form.direction, 'App.dlDirection(this.value)')}</label></div>
-      ${field('数值单位', select('dl-unit', [['percent', '百分比（%）'], ['number', '无单位']], form.unit || 'percent', 'App.dlUnit(this.value)'))}
+      ${field('数值单位', '<input id="dl-unit" value="百分比（%）" readonly aria-readonly="true">')}
       <div class="dl-threshold-grid">${thresholdInputs}</div>
       <p class="dl-field-note">分界值从小到大填写，相邻区间自动衔接，${form.unit === 'number' ? '从 0 起，最高数值区间不设上限。' : '覆盖 0%—100%。'}</p>
       <div class="dl-level-table">${levels.map((level, index) => `<div class="dl-level-row"><span class="dl-level-rank" style="--result-level-color:${level.color}">${e(level.label)}</span><label class="field"><span class="sr-only">${e(level.label)}名称</span><input data-text-rule="short" id="dl-level-name-${index}" aria-label="${e(level.label)}名称" value="${e(level.name)}" oninput="App.dlName(${index},this.value)"></label><span class="dl-range" id="dl-level-range-${index}">${e(resultLevelRange(level))}</span></div>`).join('')}</div>
@@ -131,25 +131,25 @@ export const actions = {
   },
   dlFilter(key, value) { if (!(key in view)) return; view[key] = value; UI.resetPage('result-level-rules'); refresh(); },
   dlEdit(id) {
-    if (id) { form = getResultLevelRule(id); if (!form) return UI.toast('规则不存在'); }
+    if (id) { form = getResultLevelRule(id); if (!form || !['model', 'agent'].includes(form.source)) { form = null; return UI.toast('规则不存在或当前不可用'); } }
     else form = newResultLevelRule();
     renderForm();
   },
   dlClose() { form = null; UI.closeDrawer(); },
   dlField(key, value) { if (form && key === 'name') form.name = value; },
-  dlSource(source) { if (!form || !['', 'model', 'agent', 'scan'].includes(source)) return; form.source = source; form.metricId = ''; renderForm(); },
+  dlSource(source) { if (!form || !['', 'model', 'agent'].includes(source)) return; form.source = source; form.metricId = ''; renderForm(); },
   dlMetric(metricId) { const metric = resultLevelMetric(metricId); if (!form) return; if (!metricId) { form.metricId = ''; renderForm(); return; } const original = form.id ? getResultLevelRule(form.id) : null; if (!metric || metric.source !== form.source || !selectableResultLevelMetrics(form.source).some(item => item.id === metricId) && original?.metricId !== metricId) return; form.metricId = metricId; form.direction = metric.direction; form.unit = metric.unit || 'percent'; form.thresholds = newResultLevelRule(metricId, form.count).thresholds; renderForm(); },
   dlCount(value) { if (!form) return; form.countDraft = value; const count = Number(value); if (!Number.isSafeInteger(count) || count < 2) return showError(Error('等级数量必须是至少 2 的正整数')); if (count === form.count) return; const defaults = newResultLevelRule(form.metricId, count); if (form.unit === 'number') defaults.thresholds = Array.from({length:count-1},(_,i)=>(i+1)*5); Object.assign(form, { count, thresholds: defaults.thresholds, names: defaults.names, colors: resultLevelGradient(count, form.highestColor, form.lowestColor), colorMode: 'gradient' }); renderForm(); document.getElementById('dl-count')?.focus(); },
   dlColor(key, value) { if (!form || !['highestColor', 'lowestColor'].includes(key)) return; try { const colors = resultLevelGradient(form.count, key === 'highestColor' ? value : form.highestColor, key === 'lowestColor' ? value : form.lowestColor); form[key] = value.toLowerCase(); form.colors = colors; form.colorMode = 'gradient'; document.getElementById(key === 'highestColor' ? 'dl-highest-color-text' : 'dl-lowest-color-text').textContent = form[key]; updatePreview(); } catch (error) { showError(error); } },
   dlDirection(direction) { if (!form || !['high', 'low'].includes(direction)) return; form.direction = direction; renderForm(); },
-  dlUnit(unit) { if (!form || !['percent', 'number'].includes(unit)) return; form.unit = unit; renderForm(); },
+  dlUnit() { if (!form) return; form.unit = 'percent'; renderForm(); },
   dlThreshold(index, value) { if (!form || !(index in form.thresholds)) return; form.thresholds[index] = value === '' ? '' : Number(value); updatePreview(); },
   dlName(index, name) { if (!form || !(index in form.names)) return; form.names[index] = name; updatePreview(); },
   dlSave() { if (!form) return; try { const creating=!form.id; saveResultLevelRule({ ...form, count: form.countDraft ?? form.count }); form = null; UI.closeDrawer(); if(creating){Object.assign(view,{q:'',source:'all',enabled:'all'});UI.resetPage('result-level-rules');} refresh(); UI.toast('等级规则已保存'); } catch (error) { showError(error); } },
   dlToggle(id) { try { toggleResultLevelRule(id); refresh(); } catch (error) { UI.toast(error.message); } },
   dlDelete(id) {
     const rule = getResultLevelRule(id); if (!rule) return;
-    UI.modal('删除等级规则', `<p>删除“${e(rule.name)}”后，对应指标将不再显示这条规则的等级图标。</p>`, UI.btn('取消', { onclick: 'UI.closeModal()' }) + UI.btn('删除', { kind: 'danger', onclick: `App.dlDeleteConfirm('${id}')` }));
+    UI.modal('删除等级规则', `<p>删除“${e(rule.name)}”后，新建任务不再使用这条规则；已有任务的等级及颜色保持不变。</p>`, UI.btn('取消', { onclick: 'UI.closeModal()' }) + UI.btn('删除', { kind: 'danger', onclick: `App.dlDeleteConfirm('${id}')` }));
   },
   dlDeleteConfirm(id) { try { deleteResultLevelRule(id); UI.closeModal(); refresh(); UI.toast('规则已删除'); } catch (error) { UI.toast(error.message); } },
 };

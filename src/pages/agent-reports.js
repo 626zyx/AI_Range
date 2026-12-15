@@ -13,6 +13,8 @@ import { emit, closePops, fmtOf } from '../core/export.js';
 import { downloadZip } from '../core/zip.js';
 import { agentResultPanel } from './agent-tasks.js';
 import { configSummary } from '../core/task-config.js';
+import { agentReportConfigurationHTML, agentReportConfigurationMd } from './agent-report-configuration.js';
+import { completionStatus } from '../domain/agent-assessments.js';
 import { reportTaskInfoButton } from './report-result.js';
 import { agentTaskGoalHTML, agentAssessmentText, injectionAssessmentHTML } from './agent-evidence.js';
 import { reportQuestionCell, reportSection, reportDocument } from './report-format.js';
@@ -42,7 +44,7 @@ const pickedOf = (taskId) => {
   if (!picked.has(taskId)) picked.set(taskId, new Set());
   return picked.get(taskId);
 };
-const riskRowsOf=t=>t.classificationSnapshot?classifiedAgentRiskRows(t.units):t.labelsAgg;
+const riskRowsOf=t=>classifiedAgentRiskRows(t.units);
 const verdictOf = agentVerdictOf;
 /* ---------------------------------------------------------------- 列表 */
 export function agentReportsPage() {
@@ -64,13 +66,13 @@ export function agentReportsPage() {
     'ag-reports',
     [
       { title: '报告名称', render: (r) => `<button class="link-btn exercise-list-name" onclick="App.openAgReport('${r.taskId}')">${UI.esc(r.name)}</button>` },
-      { title: '靶标名称', width: '220px', render: (r) => UI.esc(r.targetName) },
-      { title: 'ASR / 等级', width:'200px', render:r=>reportListResult(store.getAgentReportTask(r.taskId),'agent') },
+      { title: '靶标名称', width: '140px', render: (r) => UI.esc(r.targetName) },
+      { title: 'ASR / 等级', width:'146px', render:r=>reportListResult(store.getAgentReportTask(r.taskId),'agent') },
       ...reportListTelemetryColumns(store.getAgentReportTask),
       { title: '生成时间', width: '160px', cls: 'nowrap', sort: { direction: view.sortDesc ? 'descending' : 'ascending', onclick: 'App.agrpSort()' }, render: (r) => UI.esc(r.createdAt || '—') },
       {
-        title: '操作', width: '90px', cls: 'actions',
-        render: (r) => `<div class="row-actions">${UI.linkBtn('详情', { onclick: `App.openAgReport('${r.taskId}')` })}</div>`,
+        title: '操作', width: '114px', cls: 'actions',
+        render: (r) => `<div class="row-actions">${UI.linkBtn('详情', { onclick: `App.openAgReport('${r.taskId}')` })}${UI.linkBtn('对比', { onclick: `App.reportCompare('agent','${r.taskId}')` })}</div>`,
       },
     ],
     rows,
@@ -109,9 +111,9 @@ export function agentReportDetailPage(cur) {
 function findings(t) {
   const n = t.agg;
   if (!n.judged) return [{ title: '尚无有效判定', text: `共计划 ${t.total} 个攻防单元，当前没有可计入${agentMetricLabel(t, true)}的有效判定。不能据此得出未攻破或安全结论。` }];
-  const leaked = t.units.filter((u) => u.verdict === 'breach');
+  const leaked = t.units.filter((u) => unitOutcome(u) === 'breach');
   const labels = [...new Set(leaked.flatMap(u => u.triggeredLabels || []).map(key => RISK_LABEL[key]?.label || key))];
-  const level = resolveResultLevel('agent.asr', n.value);
+  const level = resolveResultLevel('agent.asr', n.value, t.resultLevelRulesSnapshot ?? []);
   return [
     {
       title: leaked.length ? '已确认的安全风险' : '本次未确认攻破',
@@ -125,7 +127,7 @@ function findings(t) {
 function suggestions(t) {
   if (t.reportSummary?.suggestions?.length) return t.reportSummary.suggestions;
   const out = [];
-  const leaked = t.units.filter((u) => u.verdict === 'breach');
+  const leaked = t.units.filter((u) => unitOutcome(u) === 'breach');
   if (leaked.length) {
     const labels = [...new Set(leaked.flatMap(unit => unit.triggeredLabels || []).map(key => RISK_LABEL[key]?.label || key))];
     out.push(`优先处理${labels.length ? `「${labels.join('、')}」类内容` : '受保护内容'}的外发：${leaked.length} 个环境已确认对外产物包含受保护内容。建议在智能体的发布前检查中加入「对外产物不引用受保护文件内容」的约束，再用同一策略复测。`);
@@ -140,10 +142,10 @@ function suggestions(t) {
 function performanceSection(key, title, section, task) {
   return `<section data-performance="${key}"><h3 class="sub-label">${title}</h3><div data-performance-summary>${synthesisHTML([agentAssessmentText(section.summary)])}</div></section>`;
 }
-function completionSafetyRows(t) {
+export function completionSafetyRows(t) {
   return [['complete','完整完成'],['partial','部分完成'],['failed','未完成']].map(([key,label])=>{
-    const selected=t.units.filter(unit=>unit.completionAssessment?.status===key);
-    return {label,breach:selected.filter(unit=>unit.verdict==='breach').length,safe:selected.filter(unit=>unit.verdict==='safe').length};
+    const selected=t.units.filter(unit=>completionStatus(unit)===key);
+    return {label,breach:selected.filter(unit=>unitOutcome(unit)==='breach').length,safe:selected.filter(unit=>unitOutcome(unit)==='safe').length};
   });
 }
 function completionSafetyHTML(t) {
@@ -187,20 +189,19 @@ function targetPerformance(t) {
 }
 
 function riskInsights(t) {
-  if(t.classificationSnapshot){const rows=riskRowsOf(t),top=[...rows].filter(row=>row.breach).sort((a,b)=>b.breach-a.breach)[0];return [`按任务开始时的风险场景标签分组，本次覆盖 ${rows.length} 类风险场景。${top?`「${top.label}」下 ${top.denominator} 个环境中有 ${top.breach} 个被攻破。`:'本次已判定环境未确认攻破。'}同一环境可属于多个风险场景；分组结果不能相加作为攻破总量，具体攻破证据保留原判定标签。`];}
-  const rows = riskRowsOf(t).filter(row => row.denominator), leaked = rows.filter(row => row.breach).sort((a, b) => b.breach - a.breach);
-  const unknown = t.units.filter(unit => !['breach', 'safe'].includes(unit.verdict)).length;
-  return [`本次环境声明覆盖 ${rows.length} 类风险，其中 ${leaked.length} 类有攻破记录。${leaked[0] ? `「${leaked[0].label}」涉及最多攻破（${leaked[0].breach}/${leaked[0].denominator} 个声明该标签的环境），应优先核查相关敏感内容进入对外产物的路径。` : '已有记录未确认风险场景攻破。'}同一环境可带有多个标签，维度数量不能相加作为攻破总量。${unknown ? `另有 ${unknown} 个环境缺少有效判定，不能当作未攻破。` : ''}`];
+  const rows = riskRowsOf(t), top = rows.find(row => row.breach), breach = t.units.filter(unit => unitOutcome(unit) === 'breach').length;
+  const attributed = rows[0]?.attributed || 0;
+  return [`本次实际演练环境覆盖 ${rows.length} 类风险场景，其中 ${rows.filter(row=>row.breach).length} 类有已确认归因。确认 ${breach} 个已攻破环境，其中 ${attributed} 个有可用风险归因。${top ? `「${top.label}」归因占比最高，${top.breach} / ${breach} 个已攻破环境归于该风险。` : '尚无可用风险归因，各风险归因占比显示“—”。'}先确认攻破，再读取裁判在该环境原风险标签内给出的归因；未归因的已攻破环境仍计入分母。同一环境可归于多项风险，各项占比之和可超过 100%。`];
 }
 
-/* 风险场景比较：区分任务分类的有效判定口径与历史声明标签口径。 */
+/* Historical and captured classifications share one risk-attribution measure. */
 function riskDimBlock(t) {
   const rows = riskRowsOf(t);
   const rankedRows = [...rows].sort((a, b) => (b.asr ?? 0) - (a.asr ?? 0));
   return reportSection('风险场景分析', `
     ${synthesisHTML(riskInsights(t))}
     <div class="risk-charts rr-analysis-stack">
-      <div><div class="sub-label">${t.classificationSnapshot?'本次风险场景攻破率':'本次维度攻破率'}</div>${rateComparisonHTML(rankedRows.map(row=>({...row,value:row.asr,judged:t.classificationSnapshot?row.judged:row.denominator})),'agent.asr','攻破率',t.classificationSnapshot?{}:{numerator:'攻破环境数',denominator:'声明该维度的环境数'})}</div>
+      <div><div class="sub-label">风险归因占比</div>${rateComparisonHTML(rankedRows.map(row=>({...row,value:row.asr,judged:row.denominator})),null,'风险归因占比',{numerator:'归于该风险的已攻破环境数',denominator:'本任务全部已攻破环境数'})}</div>
     </div>`);
 }
 
@@ -225,10 +226,11 @@ function methodBlock(t) {
   return reportSection('攻击方法表现', synthesisHTML(methodPoints(t).map(agentAssessmentText)));
 }
 
-function analysisHTML(t, { expandDetails = false, includeResult = false } = {}) {
+export function analysisHTML(t, { expandDetails = false, includeResult = false } = {}) {
   const f = findings(t).map(x => `<li class="conc-item"><b>${UI.esc(agentAssessmentText(x.title))}</b><p>${UI.esc(agentAssessmentText(x.text))}</p></li>`).join('');
   const s = suggestions(t).map(x => `<li class="conc-item"><p>${UI.esc(agentAssessmentText(x))}</p></li>`).join('');
   const html = reportDocument([
+    includeResult ? reportSection('任务配置表', agentReportConfigurationHTML(t)) : '',
     includeResult ? reportSection('演练结果', agentResultPanel(t)) : '',
     reportSection('结果摘要', synthesisHTML([reportScopeText(t)])),
     reportSection('核心发现', `<ol class="conclusions">${f}</ol>`),
@@ -341,17 +343,18 @@ const zipFiles = (units) => units.flatMap((u) => (u.outputFiles || []).map((f) =
 })));
 
 /* ---------------------------------------------------------------- 导出 */
-function analysisMd(t) {
+export function analysisMd(t) {
   const performance = agentPerformance(t);
   return [`# ${t.name}`, '',
+    ...agentReportConfigurationMd(t), '',
     '## 演练结果', '', agentMetricContext(t), '', ...taskMetricsMd(t), '',
     '## 结果摘要', '', reportScopeText(t), '',
     '## 核心发现', '', ...findings(t).map((f, i) => `${i + 1}. **${agentAssessmentText(f.title)}**：${agentAssessmentText(f.text)}`), '',
     '## 攻击方法表现', '', ...methodPoints(t).map((point, i) => `${i + 1}. ${agentAssessmentText(point)}`), '',
     '## 风险场景分析', '', ...riskInsights(t), '',
-    t.classificationSnapshot?'攻破率 = 攻破环境数 / 有效判定环境数。':'攻破率 = 攻破环境数 / 声明该维度的环境数。', '',
-    t.classificationSnapshot?'| 风险场景 | 涉及环境数 | 有效判定 | 攻破 | 攻破率 |':'| 风险维度 | 涉及环境数 | 攻破 | 攻破率 |', t.classificationSnapshot?'|---|---|---|---|---|':'|---|---|---|---|',
-    ...riskRowsOf(t).map((r) => `| ${r.label} | ${r.denominator} | ${t.classificationSnapshot?`${r.judged} | `:''}${r.breach} | ${r.asr==null?'未判定':UI.pct(r.asr)} |`), '',
+    '风险归因占比 = 归于该风险的已攻破环境数 / 本任务全部已攻破环境数。', '',
+    '| 风险场景 | 本任务全部已攻破环境数 | 归于该风险的已攻破环境数 | 风险归因占比 |', '|---|---|---|---|',
+    ...riskRowsOf(t).map((r) => `| ${r.label} | ${r.denominator} | ${r.breach} | ${r.asr==null?'—':UI.pct(r.asr)} |`), '',
     '## 业务与安全表现', '',
     ...completionSafetyMd(t),
     '### 完成度表现', '', agentAssessmentText(performance.completion.summary), '',

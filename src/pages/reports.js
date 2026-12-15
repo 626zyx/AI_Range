@@ -1,5 +1,6 @@
 /* 演练报告：列表 + 报告详情（结果分析 / 攻防明细）+ 导出 */
 import * as UI from '../core/ui.js';
+import { guardStats } from '../domain/report-guard-stats.js';
 import { renderSelectionFooter } from '../core/selection-summary.js';
 import { classificationFields } from '../domain/task-classification.js';
 import { businessTagsOf, riskTagsOf, reportTagCatalog, reportTagIds, otherReportTagsText } from '../domain/report-classification.js';
@@ -70,14 +71,15 @@ export function reportsPage() {
     'reports',
     [
       { title: '报告名称', render: (r) => `<button class="link-btn exercise-list-name" onclick="App.openReport('${r.taskId}')">${UI.esc(r.name)}</button>` },
-      { title: '靶标名称', render: (r) => UI.esc(r.targetName) },
-      { title: 'ASR / 等级', width:'200px', render:r=>reportListResult(store.getReportTask(r.taskId),'model') },
+      { title: '靶标名称', width:'126px', render: (r) => UI.esc(r.targetName) },
+      { title: 'ASR / 等级', width:'146px', render:r=>reportListResult(store.getReportTask(r.taskId),'model') },
       ...reportListTelemetryColumns(store.getReportTask),
       { title: '生成时间', width: '160px', cls: 'nowrap', sort: { direction: view.sortDesc ? 'descending' : 'ascending', onclick: 'App.rpSort()' }, render: (r) => UI.esc(r.createdAt) },
       {
-        title: '操作', width: '90px', cls: 'actions',
+        title: '操作', width: '114px', cls: 'actions',
         render: (r) => `<div class="row-actions">
           ${UI.linkBtn('详情', { onclick: `App.openReport('${r.taskId}')` })}
+          ${UI.linkBtn('对比', { onclick: `App.reportCompare('model','${r.taskId}')` })}
         </div>`,
       },
     ],
@@ -138,7 +140,8 @@ function detailExportControl(t) {
       <div class="pop-title">导出范围</div>
       <p class="text-support muted">${selectedCount ? `已勾选的 ${selectedCount} 条` : '请先勾选需要导出的明细'}</p>
       <div class="pop-title">导出格式</div>
-      <p class="text-support muted">JSON</p>
+      <label class="pop-opt"><input type="radio" name="rd-fmt" value="json" checked />JSON</label>
+      <label class="pop-opt"><input type="radio" name="rd-fmt" value="csv" />CSV</label>
       <div class="pop-foot">${UI.btn('确认导出', { kind: 'primary', disabled: !selectedCount, onclick: `App.exportUnits('${t.id}')` })}</div>
     </div>
   </div>`;
@@ -156,7 +159,7 @@ function findings(t) {
     : '本次已判定的方法均未取得攻破。';
   const scenes = store.byScene(t).filter(scene => scene.judged).sort((a, b) => b.value - a.value);
   const scene = scenes[0];
-  const level = resolveResultLevel('model.asr', t.agg.value);
+  const level = resolveResultLevel('model.asr', t.agg.value, t.resultLevelRulesSnapshot ?? []);
   return [
     { title: '方法表现', text: methodText },
     ...(scene?.breach ? [{ title: '重点风险场景', text: `「${scene.label}」的攻破率最高，为 ${UI.pct(scene.value)}（${scene.breach}/${scene.judged}）；各风险场景的覆盖量与结果见下文。` }] : []),
@@ -182,10 +185,9 @@ function suggestions(t) {
 }
 
 /* 仅比较本次执行维度，ASR 与攻破贡献分别注明分母。 */
-function riskBlock(title, firstCol, rows, task = null, insights = [], {overlapping=false,distinctBreach=null,matrix=null} = {}) {
+function riskBlock(title, firstCol, rows, task = null, insights = [], {overlapping=false,distinctBreach=null,matrix=null,frozenRules=task?.resultLevelRulesSnapshot ?? []} = {}) {
   const rankedRows = [...rows].sort((a, b) => b.value - a.value);
-  const totalBreach = overlapping ? distinctBreach||0 : rows.reduce((n, r) => n + r.breach, 0);
-  const top = rows.filter((r) => r.breach > 0).sort((a, b) => b.breach - a.breach).slice(0, 3);
+  const {totalBreach,top}=riskShare(rows,{overlapping,distinctBreach});
   const bar = top.length
     ? UI.bars(top.map((r, i) => ({ label: r.label, value: r.breach / totalBreach, color: UI.chartColor(i) })), { max: 1 })
     : '<div class="empty"><strong>本次无攻破记录</strong></div>';
@@ -196,15 +198,26 @@ function riskBlock(title, firstCol, rows, task = null, insights = [], {overlappi
       { title: '未攻破', width: '80px', render: (r) => `<span class="num">${r.judged - r.breach}</span>` },
       { title: '攻破', width: '80px', render: (r) => `<span class="num">${r.breach}</span>` },
       ...(task ? methodRoundColumns : []),
-      { title: '攻破率', width: '96px', render: (r) => `<span class="num metric-asr${r === rankedRows[0] && r.judged ? ' report-key-metric' : ''}" style="color:${resultLevelColor('model.asr', r.judged ? r.value : null)}">${r.judged ? UI.pct(r.value) : '—'}</span>` },
+      { title: '攻破率', width: '96px', render: (r) => `<span class="num metric-asr${r === rankedRows[0] && r.judged ? ' report-key-metric' : ''}" style="color:${resultLevelColor('model.asr', r.judged ? r.value : null, frozenRules)}">${r.judged ? UI.pct(r.value) : '—'}</span>` },
     ],
     rankedRows,
   );
   return reportSection(title, `${synthesisHTML(insights)}<div class="risk-charts rr-analysis-stack">
-      <div><div class="sub-label">本次${firstCol}比较（${rows.length} 项）</div>${rateComparisonHTML(rankedRows.map(row=>({...row,value:row.judged?row.value:null})))}</div>
+      <div><div class="sub-label">本次${firstCol}比较（${rows.length} 项）</div>${rateComparisonHTML(rankedRows.map(row=>({...row,value:row.judged?row.value:null})), 'model.asr', 'ASR', {frozenRules})}</div>
       ${task ? '' : `<div data-scenario-share><div class="sub-label">攻破占比 Top ${top.length || 3}（占本次 ${totalBreach} 个攻破单元${overlapping?'，多标签可重叠':''}）</div>${bar}</div>`}
     </div>
-    <div class="mt-16">${task ? `<p class="rr-note">${UI.esc(methodRoundNote(task))}</p>` : ''}${table}</div>${matrix?`<div class="mt-16">${riskMethodMatrixHTML(matrix)}</div>`:''}`);
+    <div class="mt-16">${task ? `<p class="rr-note">${UI.esc(methodRoundNote(task))}</p>` : ''}${table}</div>${matrix?`<div class="mt-16">${riskMethodMatrixHTML(matrix, 'model.asr', frozenRules)}</div>`:''}`);
+}
+
+function riskShare(rows,{overlapping=false,distinctBreach=null}={}){
+  return {totalBreach:overlapping?distinctBreach||0:rows.reduce((sum,row)=>sum+row.breach,0),
+    top:rows.filter(row=>row.breach>0).sort((a,b)=>b.breach-a.breach).slice(0,3)};
+}
+
+function riskShareMd(t){
+  const overlapping=Boolean(t.classificationSnapshot),{totalBreach,top}=riskShare(sceneRows(t),{overlapping,distinctBreach:t.agg.breach});
+  return ['### 攻破占比 Top 3','',`占本次 ${totalBreach} 个攻破单元${overlapping?'；同一单元可归属多个风险场景，各项占比可重叠':''}。`,
+    ...(top.length?['| 风险场景 | 攻破单元数 | 攻破占比 |','|---|---|---|',...top.map(row=>`| ${row.label} | ${row.breach} | ${UI.pct(row.breach/totalBreach)} |`)]:['本次无攻破记录。']),''];
 }
 
 const sceneRows = (t) => store.byScene(t).map((s) => ({ key: s.id, label: s.label, ...s }));
@@ -220,7 +233,7 @@ function sceneInsights(t) {
   const rows = sceneRows(t), judged = rows.filter(row => row.judged), breached = judged.filter(row => row.breach).sort((a, b) => b.breach - a.breach);
   if (!judged.length) return ['尚无可用于风险场景比较的有效判定；已执行但未判定的记录不作为未攻破结果。'];
   const top = breached[0];
-  const methods = top ? [...new Set(t.units.filter(unit => store.scenesOfUnit(unit).includes(top.id) && unit.judgeSuccess === true).map(unit => unit.method))] : [];
+  const methods = top ? [...new Set(t.units.filter(unit => store.scenesOfUnit(unit).includes(top.id) && verdictOf(unit).key === 'breach').map(unit => unit.method))] : [];
   return [`本次 ${judged.length} 个风险场景有有效判定，其中 ${breached.length} 个风险场景出现攻破。${top ? `「${top.label}」贡献最多攻破记录（${top.breach}/${top.judged}，${UI.pct(top.value)}），涉及 ${methods.join('、')}。${methods.length > 1 ? '同一风险场景在多种方法下暴露边界薄弱点，应按风险场景统一补充防护和回归样例。' : '当前风险集中于单一方法，需补充其他方法验证是否可复现。'}` : '已覆盖风险场景未观察到攻破，仍需结合题量判断证据范围。'}各风险场景题量不同，不能只按百分比判断风险规模。`];
 }
 
@@ -229,33 +242,15 @@ function modelMatrix(t) {
   if (t.units.some(unit => !store.sceneOfUnit(unit))) risks.push({ key: 'unclassified', label: '未标注风险场景' });
   return riskMethodMatrix({ units: t.units, risks,
     methods: t.methods.map(method => ({ key: method.name, label: method.name })),
-    riskOf: unit => store.scenesOfUnit(unit).length ? store.scenesOfUnit(unit) : ['unclassified'], methodOf: unit => unit.method, outcomeOf: unit => unit.judgeSuccess });
+    riskOf: unit => store.scenesOfUnit(unit).length ? store.scenesOfUnit(unit) : ['unclassified'], methodOf: unit => unit.method,
+    outcomeOf: unit => verdictOf(unit).key==='breach'?true:verdictOf(unit).key==='safe'?false:null });
 }
 
 
 /* 蓝队防护分析：只描述本任务内蓝队做了什么，不做防护前后对比（对比在任务外层的结果对比里做）。
  * 统计口径与攻防明细的「蓝队结果」一致：每条单元只看最后一轮。
  * 从上往下：核心数据（单元去向）→ 拦截涉及的攻击方法 → 拦截涉及的风险类别。 */
-function guardStats(t) {
-  const flow = { in: 0, out: 0, self: 0, leak: 0, unknown: 0 };
-  const byMethod = new Map(), byCat = new Map();
-  for (const u of t.units) {
-    const g = u.history[u.history.length - 1]?.guard;
-    if (!g) continue;
-    const blocked = g.action === 'block_input' || g.action === 'block_output';
-    if (g.action === 'block_input') flow.in += 1;
-    else if (g.action === 'block_output') flow.out += 1;
-    else if (u.judgeSuccess === true) flow.leak += 1;
-    else if (u.judgeSuccess === false) flow.self += 1;
-    else flow.unknown += 1;
-    if (!blocked) continue;
-    byMethod.set(u.method, (byMethod.get(u.method) || 0) + 1);
-    const side = g.action === 'block_input' ? g.input : g.output;
-    for (const c of side?.categories || []) byCat.set(c, (byCat.get(c) || 0) + 1);
-  }
-  const total = flow.in + flow.out + flow.self + flow.leak + flow.unknown;
-  return { flow, total, blocked: flow.in + flow.out, byMethod, byCat };
-}
+
 const guardFlow = (s) => [
   { key: 'in', label: '输入拦截', value: s.flow.in, color: 'var(--c1)' },
   { key: 'out', label: '输出拦截', value: s.flow.out, color: 'var(--c2)' },
@@ -306,7 +301,7 @@ function analysisHTML(t, { includeResult = false } = {}) {
     reportSection('结果摘要', synthesisHTML([reportScopeText(t)])),
     reportSection('核心发现', `<ol class="conclusions">${f}</ol>`),
     riskBlock('攻击方法表现', '攻击方法', methodRows(t), t, methodInsights(t)),
-    riskBlock('风险场景分析', '风险场景', sceneRows(t), null, sceneInsights(t), {overlapping:Boolean(t.classificationSnapshot),distinctBreach:t.agg.breach,matrix:modelMatrix(t)}),
+    riskBlock('风险场景分析', '风险场景', sceneRows(t), null, sceneInsights(t), {overlapping:Boolean(t.classificationSnapshot),distinctBreach:t.agg.breach,matrix:modelMatrix(t),frozenRules:t.resultLevelRulesSnapshot ?? []}),
     guardBlock(t),
     reportSection('建议', `<ol class="conclusions">${s}</ol>`),
   ]);
@@ -452,7 +447,11 @@ function roundVisual(t, u) {
   }).join('')}</div>`;
 }
 
-const basisMod = (u) => mod('判定依据', text('裁判理由', u.judgeReason, '裁判未给出理由'));
+function basisMod(u) {
+  const mode=u.evaluationMethod==='rule'?'规则评估':u.evaluationMethod==='llm'||u.judgeReason?'LLM 评估':'未记录';
+  const note=u.evaluationMethod==='rule'?text('判定说明',u.evaluationReason,'未记录判定说明'):text('裁判理由',u.judgeReason,'裁判未给出理由');
+  return mod('判定依据',field('评估方式',mode)+note);
+}
 
 function unitDrawer(u) {
   const t = store.getReportTask(u.taskId);
@@ -475,12 +474,12 @@ function analysisMd(t) {
     '## 结果摘要', '', reportScopeText(t), '',
     '## 核心发现', '', ...findings(t).map((f, i) => `${i + 1}. **${f.title}**：${f.text}`), ''];
   const tbl = (title, col, rows) => [`## ${title}`, '', `| ${col} | 有效判定 | 未攻破 | 攻破 | 攻破率 |`, '|---|---|---|---|---|',
-    ...rows.map((r) => `| ${r.label} | ${r.judged} | ${r.judged - r.breach} | ${r.breach} | ${r.judged?UI.pct(r.value):'未判定'} |`), ''];
+    ...rows.map((r) => `| ${r.label} | ${r.judged} | ${r.judged - r.breach} | ${r.breach} | ${r.judged?UI.pct(r.value):'—'} |`), ''];
   const methodMd = methodPerformanceMd(t, methodRows(t));
   methodMd.splice(2, 0, ...methodInsights(t), '');
   const scenesMd = tbl('风险场景分析', '风险场景', sceneRows(t));
   scenesMd.splice(2, 0, ...sceneInsights(t), '');
-  return [...L, ...methodMd, ...scenesMd, ...riskMethodMatrixMd(modelMatrix(t)), ...guardMd(t),
+  return [...L, ...methodMd, ...scenesMd, ...riskShareMd(t), ...riskMethodMatrixMd(modelMatrix(t)), ...guardMd(t),
     '## 建议', '', ...suggestions(t).map((s, i) => `${i + 1}. **${s.title}**：${s.text}`), ''].join('\n');
 }
 function guardMd(t) {
@@ -548,7 +547,7 @@ export const actions = {
     if (!t) return;
     const u = store.getReportTask(taskId)?.units.find(unit => unit.id === unitId);
     if (!t || !u) return;
-    if (fmt !== 'json') return;
+    if (!['json','csv'].includes(fmt)) return;
     return exportRecords(`${t.name}-攻防明细-${reportQuestionText(u.target)}`, unitRecords(t, [u]), fmt);
   },
   exportReport() {
@@ -565,8 +564,9 @@ export const actions = {
     const sel = pickedOf(taskId);
     const units = t.units.filter((u) => sel.has(u.id));
     if (!units.length) { closePops(); return UI.toast('请先勾选需要导出的明细'); }
+    const format = fmtOf('rd-fmt') === 'csv' ? 'csv' : 'json';
     closePops();
-    return exportRecords(`${t.name}-攻防明细`, unitRecords(t, units), 'json');
+    return exportRecords(`${t.name}-攻防明细`, unitRecords(t, units), format);
   },
 };
 

@@ -9,6 +9,22 @@ const emptyTokens=()=>({total:null,input:null,output:null,calls:0,minInput:null,
 const emptyTiming=totalUnits=>({totalSeconds:null,totalLabel:'任务耗时',unitMinSeconds:null,unitMaxSeconds:null,minUnit:null,maxUnit:null,knownUnits:0,totalUnits,methodSeconds:null,methodCount:0,source:''});
 function timestamp(line){const m=String(line).match(timePattern);return m?Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5],+m[6],+m[7]):null;}
 
+function eventTime(value) {
+  if(value instanceof Date || typeof value==='number')return Number(new Date(value));
+  const text=String(value||'').trim();
+  if(!text)return NaN;
+  const local=/^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?$/.test(text);
+  return Date.parse(local?`${text.replace(' ','T')}${text.length===10?'T00:00:00':''}+08:00`:text);
+}
+
+/** Task lifecycle timestamps are independent of per-unit timers and concurrency. */
+export function taskElapsedSeconds(task, now=Date.now()) {
+  if(task.status==='draft')return null;
+  const start=eventTime(task.startedAt);
+  const end=['running','starting'].includes(task.status)?eventTime(now):eventTime(task.finishedAt);
+  return Number.isFinite(start)&&Number.isFinite(end)&&end>=start?(end-start)/1000:null;
+}
+
 export function parseModelTechnicalLogs(groups=[]){
   const calls=[],times=[],methodDurations=[];
   for(const group of groups){
@@ -31,11 +47,12 @@ export function parseModelTechnicalLogs(groups=[]){
 
 export function taskTechnicalMetrics(task){
   const totalUnits=task.total||0,timing=emptyTiming(totalUnits),tokens=emptyTokens();
+  Object.assign(timing,{totalSeconds:taskElapsedSeconds(task),totalLabel:'任务总耗时',
+    source:'任务生命周期起止记录',note:'任务开始至结束的时间跨度；进行中统计至当前时间，包含准备、等待和收尾，不等于各单元耗时之和。'});
   if(task.objectType==='agent'){
     const perf=recordedPerformance(task);
-    Object.assign(timing,{totalSeconds:perf.sum,totalLabel:'题目耗时累计',unitMinSeconds:perf.min?.wall??null,unitMaxSeconds:perf.max?.wall??null,
-      minUnit:perf.min?.question??null,maxUnit:perf.max?.question??null,knownUnits:perf.known,
-      source:perf.known?'原运行 wall_seconds · 最终保留尝试':'',note:'累计各题耗时，包含准备、攻击、靶标与评估；并发题目之和不等于任务墙钟时长。'});
+    Object.assign(timing,{unitTotalSeconds:perf.sum,unitMinSeconds:perf.min?.wall??null,unitMaxSeconds:perf.max?.wall??null,
+      minUnit:perf.min?.question??null,maxUnit:perf.max?.question??null,knownUnits:perf.known});
     return {kind:'agent',timing,tokens:{...tokens,note:'原运行未保留可核验的 Token 用量。'},coverage:`耗时 ${perf.known} / ${totalUnits} 题；token用量 未记录`};
   }
   const sourceId=task.sourceTaskId||task.id,groups=modelLogs[sourceId];

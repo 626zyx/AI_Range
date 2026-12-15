@@ -9,6 +9,8 @@ import { openEnvironmentImport, environmentImportActions } from './environment-i
 
 const state = { editor: null, search: '', batchIds: [], pending: null };
 let generationRefreshObserver = null;
+let pendingDeletion = null;
+const deletionSignature = impact => JSON.stringify({ taskIds:[...impact.taskIds].sort(), runningTaskIds:[...impact.runningTaskIds].sort() });
 const e = UI.esc, arg = value => encodeURIComponent(value).replace(/'/g, '%27');
 const value = id => document.getElementById(id)?.value || '';
 const button = (label, action, primary = false) => UI.btn(label, { kind: primary ? 'primary' : '', onclick: `App.${action}` });
@@ -138,8 +140,8 @@ export const agentEnvironmentActions = {
   },
   aeCheck() { safe(() => { if (state.editor.status === 'draft') save(true); state.editor.report = E.checkAgentQuestion(state.editor); UI.modal(state.editor.report.valid ? '检查通过' : '检查未通过', reportMarkup(state.editor.report), button('关闭', 'aeClose()'));  }); },
   aeCopy(id) { safe(() => { const draft=E.copyAgentQuestion(id);returnToEnvironmentList(draft.id); UI.toast('已复制为独立草稿，请在列表设置标签'); }); },
-  aeDelete(id) { const q = E.getAgentQuestion(id); if (!q || q.source !== 'custom') return UI.toast('系统环境不可删除'); const impact=E.getAgentQuestionDeletionImpact([id]),error=E.agentQuestionDeleteError(id); UI.modal('删除自建环境', `<p>确认删除“${e(q.title)}”？</p><p>关联 ${impact.taskCount} 个任务。删除后，任务中的原配置与结果保留。</p>${error?`<p class="ai-error">${e(error)}。</p>`:''}`, button('取消', 'aeClose()') + UI.btn('确认删除',{kind:'danger',disabled:!!error,onclick:`App.aeDeleteConfirm('${id}')`})); },
-  aeDeleteConfirm(id) { safe(() => { const error=E.agentQuestionDeleteError(id);if(error){if(E.getAgentQuestion(id)?.source==='custom')agentEnvironmentActions.aeDelete(id);throw Error(error);}E.deleteAgentQuestion(id); if (state.editor?.id === id) state.editor = null; UI.closeModal(); router.nav('strategy', 'scenebanks'); UI.toast('环境已删除'); }); },
+  aeDelete(id) { const q = E.getAgentQuestion(id); if (!q || q.source !== 'custom') return UI.toast('系统环境不可删除'); const impact=E.getAgentQuestionDeletionImpact([id]),error=E.agentQuestionDeleteError(id); pendingDeletion={id,signature:deletionSignature(impact)}; UI.modal('删除自建环境', `<p>确认删除“${e(q.title)}”？</p><p>关联 ${impact.taskCount} 个任务。删除后，任务中的原配置与结果保留。</p>${error?`<p class="ai-error">${e(error)}。</p>`:''}`, button('取消', 'aeClose()') + UI.btn('确认删除',{kind:'danger',disabled:!!error,onclick:`App.aeDeleteConfirm('${id}')`})); },
+  aeDeleteConfirm(id) { safe(() => { const error=E.agentQuestionDeleteError(id);if(error){if(E.getAgentQuestion(id)?.source==='custom')agentEnvironmentActions.aeDelete(id);throw Error(error);}if(pendingDeletion?.id!==id||pendingDeletion.signature!==deletionSignature(E.getAgentQuestionDeletionImpact([id]))){agentEnvironmentActions.aeDelete(id);return UI.toast('关联任务已变化，请确认最新影响范围');}E.deleteAgentQuestion(id);pendingDeletion=null; if (state.editor?.id === id) state.editor = null; UI.closeModal(); router.nav('strategy', 'scenebanks'); UI.toast('环境已删除'); }); },
   aePublish(id) { safe(() => { if (state.editor?.id !== id) return agentEnvironmentActions.aeOpen(id); agentEnvironmentActions.aeEditorView('validation'); }); },
 
   aeExport(id) { safe(() => downloadZip(id)); },

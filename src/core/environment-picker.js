@@ -5,6 +5,7 @@ import * as Tags from '../domain/resource-tags.js';
 import { environmentTagSeed } from '../domain/environment-tags.js';
 import { renderTagFilter, matchesTagSelection, normalizeTagSelection, actions as tagActions } from './tag-filter.js';
 import { renderSelectionSummary } from './selection-summary.js';
+import { frozenClassificationProvider, frozenResourceClassification } from '../domain/task-classification.js';
 
 const e = UI.esc, PAGE_SIZE = UI.PAGE_SIZE, FILTER_KEY = 'task-environment-picker';
 let activePicker = null;
@@ -17,11 +18,11 @@ function installStyle() {
   document.head.append(link);
 }
 
-function publishedRows() {
+function publishedRows(classificationSnapshot) {
   const rows = getAgentQuestions({ status: 'published' });
   Tags.registerResourceSeeds('environment', rows.map(environmentTagSeed));
   const classifications = new Map(Tags.getResourcesTags('environment', rows.map(row => row.id)).map(row => [row.id, row]));
-  return rows.map(row => ({ ...row, classification: classifications.get(row.id) || { names: {} } }));
+  return rows.map(row => ({ ...row, classification: frozenResourceClassification(classificationSnapshot, row.id) || classifications.get(row.id) || { names: {} } }));
 }
 
 function environmentGroups(rows) {
@@ -38,13 +39,14 @@ function environmentGroups(rows) {
 const cell = text => '<span class="ep-cell" title="' + e(text || '—') + '">' + e(text || '—') + '</span>';
 
 /** Selection updates immediately inside the dialog; confirmation applies it to the caller. */
-export function openEnvironmentPicker({ value = [], onConfirm } = {}) {
+export function openEnvironmentPicker({ value = [], onConfirm, classificationSnapshot = null } = {}) {
   if (typeof onConfirm !== 'function') throw Error('请选择环境后的处理函数 onConfirm');
   activePicker?.close(); installStyle();
   const doc = document, win = doc.defaultView, beforeFocus = doc.activeElement;
   const layer = doc.createElement('div');
   layer.className = 'environment-picker-layer'; doc.body.append(layer);
   const selected = new Set((Array.isArray(value) ? value : []).map(String));
+  const tagProvider = frozenClassificationProvider(classificationSnapshot);
   let query = '', source = '', group = '', tags = {}, onlySelected = false, page = 1, closed = false;
 
   function close() {
@@ -56,8 +58,8 @@ export function openEnvironmentPicker({ value = [], onConfirm } = {}) {
   }
 
   function snapshot() {
-    const all = publishedRows(), groups = environmentGroups(all), dimensions = Tags.listTagDimensions();
-    tags = normalizeTagSelection(tags);
+    const all = publishedRows(classificationSnapshot), groups = environmentGroups(all), dimensions = tagProvider.getDimensions?.() || Tags.listTagDimensions();
+    tags = normalizeTagSelection(tags, tagProvider);
     const groupIds = group ? new Set(groups.find(row => row.id === group)?.memberIds || []) : null;
     const needle = query.trim().toLowerCase();
     const filtered = all.filter(row => {
@@ -82,7 +84,7 @@ export function openEnvironmentPicker({ value = [], onConfirm } = {}) {
       <header class="ep-head"><div><h2 id="environment-picker-title">选择环境</h2><p>勾选已发布环境，支持跨页、跨分组选择。</p></div><button type="button" class="icon-btn" data-ep-action="close" aria-label="关闭环境选择">×</button></header>
       <div class="ep-body">${summary}
       <div class="filters ep-filters"><label class="filter search"><span>搜索</span><input data-text-rule="search" type="search" data-ep-query aria-label="搜索环境" placeholder="搜索环境名称" value="${e(query)}"></label>
-      ${renderTagFilter(FILTER_KEY, { getSelection: () => tags, onChange: next => { tags = next; page = 1; render(); } })}
+      ${renderTagFilter(FILTER_KEY, { ...tagProvider, getSelection: () => tags, onChange: next => { tags = next; page = 1; render(); } })}
       <label class="filter"><span>来源</span><select data-ep-source aria-label="环境来源"><option value="">全部来源</option><option value="system"${source === 'system' ? ' selected' : ''}>系统</option><option value="custom"${source === 'custom' ? ' selected' : ''}>自建</option></select></label>
       <label class="filter"><span>分组</span><select data-ep-group aria-label="环境分组"><option value="">全部分组</option>${data.groups.map(row => `<option value="${e(row.id)}"${group === row.id ? ' selected' : ''}>${e(row.name)}</option>`).join('')}</select></label></div>
       ${data.unavailable.length ? `<div class="ep-unavailable" role="alert">${data.unavailable.length} 个已选环境已删除或不再发布，请移除后确认。<button type="button" class="link-btn" data-ep-action="remove-unavailable">移除不可用环境</button></div>` : ''}

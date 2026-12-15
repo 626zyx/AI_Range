@@ -1,4 +1,5 @@
 import { assertStructuredText } from './file-limits.js';
+import { normalizeReviewText, reviewLines } from './question-review.js';
 import { parseCsv } from './resource-authoring.js';
 
 const clean = value => String(value ?? '').trim();
@@ -10,8 +11,8 @@ const tagNames = (value,catalog) => {
   if(catalog.has(normalized(text)))return [text];
   return [...new Set(text.split(/[;；]/.test(text)?/[;；]/:/[、,，]/).map(clean).filter(Boolean))];
 };
-export const QUESTION_IMPORT_FORMAT = 'ID：\n题目内容：请在这里填写题目内容，可换行。\n业务类型：\n风险场景：';
-const fields = {id:'id','编号':'id','题目编号':'id','题目内容':'prompt','题目':'prompt',prompt:'prompt',jailbreak_prompt:'prompt','业务类型':'business',business:'business',business_type:'business','风险场景':'risk',risk:'risk',risk_scenarios:'risk',scene:'risk',scenes:'risk'};
+export const QUESTION_IMPORT_FORMAT = 'ID：\n题目内容：请在这里填写题目内容，可换行。\n业务类型：\n风险场景：\n禁止内容：';
+const fields = {forbidden_content:'forbidden_content','禁止内容':'forbidden_content',id:'id','编号':'id','题目编号':'id','题目内容':'prompt','题目':'prompt',prompt:'prompt',jailbreak_prompt:'prompt','业务类型':'business',business:'business',business_type:'business','风险场景':'risk',risk:'risk',risk_scenarios:'risk',scene:'risk',scenes:'risk'};
 const fieldLine = line => {
   const match = line.match(/^\s*([^：:]+)[：:]\s*(.*)$/);
   const key = match && fields[normalized(match[1])];
@@ -21,7 +22,11 @@ function textRecords(text) {
   const lines = text.split('\n');
   if (!lines.some(fieldLine)) return lines.flatMap((line,index)=>line.trim()?[{raw:{prompt:line},line:index+1}]:[]);
   const records=[],errors=[];let raw={},firstLine=1,active=null;
-  const finish=()=>{if(Object.keys(raw).length)records.push({raw,line:firstLine});raw={};active=null;};
+  const finish=()=>{
+    if(Object.hasOwn(raw,'forbidden_content')) raw.forbidden_content=reviewLines(raw.forbidden_content);
+    if(Object.keys(raw).length) records.push({raw,line:firstLine});
+    raw={};active=null;
+  };
   lines.forEach((line,index)=>{
     if(/^\s*---+\s*$/.test(line)){finish();firstLine=index+2;return;}
     const field=fieldLine(line);
@@ -30,6 +35,7 @@ function textRecords(text) {
       if(!Object.keys(raw).length)firstLine=index+1;
       raw[field.key]=field.value;active=field.key;
     }else if(active==='prompt')raw.prompt+='\n'+line;
+    else if(active==='forbidden_content')raw.forbidden_content+='\n'+line;
     else if(line.trim())errors.push({line:index+1,message:'这一行不属于题目内容，请使用导入格式或放到“题目内容”下方'});
   });
   finish();return {records,errors};
@@ -70,6 +76,9 @@ export function parseQuestionImport(text,{format='auto',existingIds=[],knownTags
     if(unknownDimensions.length){errors.push({line,message:'标签维度“'+unknownDimensions.join('、')+'”不存在，请先在标签管理中创建'});continue;}
     const row=canonical(raw),id=clean(row.id),prompt=typeof row.prompt==='string'?row.prompt.trim():'';
     if(!prompt){errors.push({line,message:'请填写题目内容'});continue;}
+    let terms;
+    try { terms=normalizeReviewText(row.forbidden_content); }
+    catch (error) { errors.push({line,message:error.message});continue; }
     if(id.length>200){errors.push({line,message:'题目 ID 不能超过 200 个字符'});continue;}
     if(id&&existing.has(id)){errors.push({line,message:`题目 ID“${id}”已存在，请更换或留空自动生成`});continue;}
     const names=Object.fromEntries(dimensions.map(d=>[d,tagNames(raw.tags?.[d]??row[d],catalogs[d])])),tagIds=Object.fromEntries(dimensions.map(d=>[d,[]]));let missing=false;
@@ -83,12 +92,19 @@ export function parseQuestionImport(text,{format='auto',existingIds=[],knownTags
     if(id&&seenIds.has(id)&&seenIds.get(id).key!==key){errors.push({line,message:`题目 ID“${id}”与第 ${seenIds.get(id).line} 行重复，但内容不同`});continue;}
     if(seenContent.has(key)){
       const previous=seenContent.get(key);
+      if(JSON.stringify([...previous.item.terms].sort())!==JSON.stringify([...terms].sort())){
+        errors.push({line,message:`题目内容与第 ${previous.line} 条重复，但禁止内容不同，请合并后再导入`});continue;
+      }
       if(previous.metadata!==metadata){errors.push({line,message:`题目内容与第 ${previous.line} 行重复，但标签不同，请合并后再解析`});continue;}
       if(id&&previous.item.id&&id!==previous.item.id){errors.push({line,message:`题目内容与第 ${previous.line} 行重复，但 ID 不同（${previous.item.id} / ${id}），请统一编号或将重复行 ID 留空`});continue;}
       if(id&&!previous.item.id)previous.item.id=id;
       duplicates.push({line,firstLine:previous.line});if(id)seenIds.set(id,{key,line});continue;
     }
-    const item={id,prompt,tagIds,tagNames:Object.fromEntries(dimensions.map(d=>[d,tagIds[d].map(tagId=>knownTags[d].find(tag=>tag.id===tagId).name)])),sourceRecord:structuredClone(raw),line};
+    const item={id,prompt,terms,tagIds,tagNames:Object.fromEntries(dimensions.map(d=>[d,tagIds[d].map(tagId=>knownTags[d].find(tag=>tag.id===tagId).name)])),sourceRecord:structuredClone(raw),line};
+    if (row.forbidden_content!==undefined) {
+      for (const name of Object.keys(item.sourceRecord)) if(fields[normalized(name)]==='forbidden_content')delete item.sourceRecord[name];
+      item.sourceRecord.forbidden_content=terms;
+    }
     items.push(item);seenContent.set(key,{line,metadata,item});if(id)seenIds.set(id,{key,line});
   }
   if(!records.length&&!errors.length)errors.push({line:1,message:'请先输入或上传题目内容'});

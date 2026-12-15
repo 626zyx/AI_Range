@@ -1,7 +1,25 @@
 .qi-drawer{width:min(780px,100vw)}
 .qi-form{display:grid;gap:12px;min-width:0}
 .qi-form .field{display:grid;gap:8px;margin:0}
-.qi-form textarea{width:100%;min-height:240px;box-sizing:border-box;resize:vertical;line-height:1.75;font:inherit}
+.qi-form textarea{width:100%;min-height:134px;box-sizing:border-box;resize:vertical;line-height:1.75;font:inherit}
+.qi-form .qi-terms-field[hidden]{display:none}
+.qi-form #qi-terms,.ql-form #ql-terms{min-height:82px}
+.ql-form #ql-prompt{min-height:112px}
+.qi-form:has(.qi-terms-field[hidden]) #qi-text{min-height:222px}
+.qi-format-hint{background:var(--subtle);border:1px solid var(--line);border-radius:8px;padding:10px 14px;font-size:13px;line-height:1.7}
+.qi-format-hint code{margin-left:12px;font-size:12px;overflow-wrap:anywhere}
+.qi-format-hint p{font-size:12px;color:var(--muted);margin-top:3px}
+.qi-values,.ql-terms-list{overflow-wrap:anywhere;white-space:pre-wrap}
+.ql-terms-list{margin:0;padding-left:1.6em;line-height:2}
+@media(max-height:640px){
+  #drawer .qi-form{gap:8px}
+  #drawer .qi-form #qi-text{min-height:92px;height:96px}
+  #drawer .qi-form:has(.qi-terms-field[hidden]) #qi-text{min-height:161px;height:174px}
+  #drawer .qi-form #qi-terms{min-height:64px;height:68px}
+  #modal .qi-import-modal .qi-form:has(.qi-preview-table) .qi-format-hint{display:none}
+  #modal .qi-import-modal .qi-form:has(.qi-preview-table){gap:6px}
+  #modal .qi-import-modal .qi-preview-heading{margin:4px 0 8px}
+}
 .qi-input-heading,.qi-parse-row,.qi-preview-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .qi-input-heading label,.qi-preview-heading strong{font-size:14px;font-weight:500}
 .qi-parse-row{justify-content:flex-end}

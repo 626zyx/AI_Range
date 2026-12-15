@@ -27,7 +27,7 @@ export function taskUnitTechnicalMetrics(task={}, {recordedOnly=false}={}) {
   const taskKey=task.sourceTaskId||task.id||task.name||'demo';
   const rowSeed=row=>hash(`${taskKey}:${row.unit.id||row.unit.sceneTaskId||row.index}`);
   for(const [key,sourceKey,total,scale] of [
-    ['durationSeconds','durationSource',raw.kind==='model'||raw.timing.knownUnits>=completed.length?raw.timing.totalSeconds:null,100],
+    ['durationSeconds','durationSource',raw.kind==='model'&&task.status==='done'&&raw.timing.source==='原运行 eval_log 日志时间戳'?raw.timing.totalSeconds:raw.kind==='agent'&&raw.timing.knownUnits>=completed.length?raw.timing.unitTotalSeconds:null,100],
     ['totalTokens','tokenSource',raw.tokens.total,1],
   ]){
     const missing=completed.filter(row=>row[key]==null);

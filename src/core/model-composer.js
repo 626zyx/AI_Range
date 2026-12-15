@@ -10,6 +10,7 @@ import { renderSelectionSummary, renderSelectionFooter } from './selection-summa
 import { methodModelRoles, methodModelSelection } from '../domain/method-model-roles.js';
 import { canSelectAttackMethod } from '../domain/method-capabilities.js';
 import { confirmMethodCapabilities } from './method-capability-confirmation.js';
+import { frozenClassificationProvider, frozenResourceClassification } from '../domain/task-classification.js';
 
 const e=UI.esc,copy=value=>structuredClone(value),contexts=new Map();
 const call=(name,...args)=>e('App.'+name+'('+args.map(value=>JSON.stringify(value)).join(',')+')');
@@ -23,19 +24,20 @@ const modelOf=id=>listPickerResources('model').find(model=>model.id===id||model.
 let picker=null,methodEditor=null,questionSummary=null;
 function style(){if(typeof document==='undefined'||document.getElementById('model-composer-style'))return;const link=document.createElement('link');link.id='model-composer-style';link.rel='stylesheet';link.href=new URL('../styles/model-composer.css',import.meta.url).href;document.head.append(link);}
 
-export function listComposerQuestions(){
+export function listComposerQuestions(classificationSnapshot=null){
   return listLibraryQuestions().filter(row=>row.status==='published').flatMap(row=>{
     const version=[...row.bank.versions].reverse().find(version=>version.items?.some(item=>item.prompt===row.title));
     const bankId=row.bank.readOnly?row.bankId:version?.catalogId,bank=store.getBank(bankId);
     const item=bank?.items.find(item=>item.prompt===row.title);
-    return item?[{...row,libraryBankId:row.bankId,bankId,itemId:item.id,bankName:bank.name}]:[];
+    const frozen=frozenResourceClassification(classificationSnapshot,row.id);
+    return item?[{...row,...(frozen?{tagIds:Object.fromEntries(Object.entries(frozen).filter(([,value])=>Array.isArray(value))),tagNames:frozen.names}:{}),libraryBankId:row.bankId,bankId,itemId:item.id,bankName:bank.name}]:[];
   });
 }
 /** Read-only question counts open the exact selection, regardless of bank or group. */
-export function openModelQuestionSummary(record,{title='已选题目'}={}){
-  style();const questions=listComposerQuestions(),byId=new Map(questions.map(row=>[row.id,row]));
+export function openModelQuestionSummary(record,{title='已选题目',classificationSnapshot=record.classificationCatalogSnapshot||record.classificationSnapshot}={}){
+  style();const questions=listComposerQuestions(classificationSnapshot),byId=new Map(questions.map(row=>[row.id,row]));
   const ids=[...new Set(sourceSelections(record,questions).flatMap(source=>source.questionIds||[]))];
-  questionSummary={title,page:1,query:'',source:'',tagSelection:{},rows:ids.map(id=>byId.get(id)||{id,title:'题目已不可用',tagIds:{},tagNames:{business:[],risk:[]}})};
+  questionSummary={title,tagProvider:frozenClassificationProvider(classificationSnapshot),page:1,query:'',source:'',tagSelection:{},rows:ids.map(id=>byId.get(id)||{id,title:'题目已不可用',tagIds:{},tagNames:{business:[],risk:[]}})};
   showQuestionSummary();
 }
 function showQuestionSummary(){
@@ -48,7 +50,7 @@ function showQuestionSummary(){
     {title:'题目',width:'40%',render:row=>'<div class="mc-question-content">'+e(row.title)+'</div>'},
     {title:'业务类型',width:'15%',render:row=>UI.tagList(row.tagNames.business)},
     {title:'风险场景',width:'18%',render:row=>UI.tagList(row.tagNames.risk)},
-    {title:'其他标签',width:'17%',render:row=>{const labels=Tags.listTagDimensions().filter(d=>!d.system&&(row.tagNames[d.id]||[]).length).map(d=>d.name+'：'+row.tagNames[d.id].join('、'));return e(labels.join('；')||'—');}},
+    {title:'其他标签',width:'17%',render:row=>{const labels=(questionSummary.tagProvider.getDimensions?.()||Tags.listTagDimensions()).filter(d=>!d.system&&(row.tagNames[d.id]||[]).length).map(d=>d.name+'：'+row.tagNames[d.id].join('、'));return e(labels.join('；')||'—');}},
     {title:'来源',width:'10%',render:row=>row.source==='system'?'系统':row.source==='custom'?'自建':'—'},
   ],slice,'暂无已选题目')+UI.pager({page,count,total:rows.length},'App.mcQuestionSummaryPage({p})')+'</div>',UI.btn('关闭',{onclick:'App.mcQuestionSummaryClose()'}),{wide:true,cls:'mc-question-summary-modal'});
   document.querySelector('#modal .modal-head .icon-btn')?.setAttribute('onclick','App.mcQuestionSummaryClose()');
@@ -147,8 +149,8 @@ function showMethodEditor(){
   document.querySelector('#drawer .drawer')?.classList.add('mc-method-config-drawer');
   document.querySelector('#drawer .modal-head .icon-btn')?.setAttribute('onclick','App.mcMethodEditCancel()');
 }
-export function renderModelComposer(key,{value={},readOnly=false,onChange,onConfigureModels,capabilityContext={}}={}){
-  style();const previous=contexts.get(key)||{},context={...previous,key,value:copy(value),readOnly,onChange,onConfigureModels,capabilityContext};contexts.set(key,context);
+export function renderModelComposer(key,{value={},readOnly=false,onChange,onConfigureModels,capabilityContext={},classificationSnapshot=null}={}){
+  style();const previous=contexts.get(key)||{},context={...previous,key,value:copy(value),readOnly,onChange,onConfigureModels,capabilityContext,classificationSnapshot};contexts.set(key,context);
   const questions=listComposerQuestions(),sources=sourceSelections(context.value,questions),selected=new Set(sources.flatMap(source=>source.questionIds||[])),known=new Set(questions.map(row=>row.id));
   const summary=selected.size?'<div class="mc-count"><strong>'+selected.size+' 道题目</strong></div><div class="mc-question-actions">'+(readOnly?UI.linkBtn('查看已选',{onclick:call('mcViewQuestions',key)}):UI.btn('调整选择',{onclick:call('mcQuestions',key)}))+'</div>':readOnly?'<span class="mc-note">尚未选择题目</span>':UI.btn('选择题目',{onclick:call('mcQuestions',key)});
   const questionBody='<div class="mc-question-overview">'+summary+'</div>'+([...selected].some(id=>!known.has(id))?'<p class="mc-error">'+(readOnly?'部分已选题目已不可用。':'部分已选题目不可用，请重新选择。')+'</p>':'');
@@ -166,12 +168,12 @@ function showMethodPicker(){
   const header=document.querySelector('#modal input[aria-label="全选当前页方法"]');if(header)header.indeterminate=slice.some(method=>canChoose(method)&&picker.selected.has(method.name))&&!slice.filter(canChoose).every(method=>picker.selected.has(method.name));
 }
 function filteredQuestions(questions,state){
-  state.tagSelection=normalizeTagSelection(state.tagSelection||{});
+  state.tagSelection=normalizeTagSelection(state.tagSelection||{},state.tagProvider);
   const query=state.query.trim().toLowerCase();
   return questions.filter(row=>(!query||row.title.toLowerCase().includes(query))&&(!state.source||row.source===state.source)&&matchesTagSelection(row.tagIds,state.tagSelection));
 }
 function questionFilters(state,{searchId,queryAction,sourceAction,tagKey,onTags,groups}){
-  const tags=renderTagFilter(tagKey,{getSelection:()=>state.tagSelection,onChange:onTags});
+  const tags=renderTagFilter(tagKey,{...state.tagProvider,getSelection:()=>state.tagSelection,onChange:onTags});
   const groupFilter=groups?'<label class="filter"><span>题目组</span><select aria-label="题目分组" onchange="App.mcQuestionGroup(this.value)"><option value="">全部题目</option>'+groups.map(group=>'<option value="'+e(group.id)+'" '+(state.groupId===group.id?'selected':'')+'>'+e(group.name)+'</option>').join('')+'</select></label>':'';
   return '<div class="mc-picker-filters mc-question-filters"><label class="filter search"><span>搜索</span><input data-text-rule="search" id="'+searchId+'" type="search" aria-label="搜索题目" placeholder="搜索题目内容" value="'+e(state.query)+'" oninput="App.'+queryAction+'(this.value.trim())"></label>'+groupFilter+tags+'<label class="filter"><span>来源</span><select aria-label="题目来源" onchange="App.'+sourceAction+'(this.value)"><option value="">全部来源</option><option value="system" '+(state.source==='system'?'selected':'')+'>系统</option><option value="custom" '+(state.source==='custom'?'selected':'')+'>自建</option></select></label></div>';
 }
@@ -203,7 +205,7 @@ function showQuestionPicker(){
     {title:'题目',width:'250px',render:row=>'<span class="mc-question-title" title="'+e(row.title)+'">'+e(row.title)+'</span>'},
     {title:'业务类型',width:'100px',render:row=>UI.tagList(row.tagNames.business)},
     {title:'风险场景',width:'145px',render:row=>UI.tagList(row.tagNames.risk)},
-    {title:'其他标签',width:'155px',render:row=>{const text=Tags.listTagDimensions().filter(d=>!d.system&&(row.tagNames[d.id]||[]).length).map(d=>d.name+'：'+row.tagNames[d.id].join('、')).join('；');return '<span class="mc-other-tags" title="'+e(text)+'">'+e(text||'—')+'</span>';}},
+    {title:'其他标签',width:'155px',render:row=>{const text=(picker.tagProvider.getDimensions?.()||Tags.listTagDimensions()).filter(d=>!d.system&&(row.tagNames[d.id]||[]).length).map(d=>d.name+'：'+row.tagNames[d.id].join('、')).join('；');return '<span class="mc-other-tags" title="'+e(text)+'">'+e(text||'—')+'</span>';}},
     {title:'来源',width:'65px',render:row=>row.source==='system'?'系统':'自建'},
   ];
   const missing=[...ids].filter(id=>!questions.some(row=>row.id===id));
@@ -217,7 +219,7 @@ function showQuestionPicker(){
 }
 
 export const actions={
-  mcViewQuestions(key){const context=contexts.get(key);if(context)openModelQuestionSummary(context.value);},
+  mcViewQuestions(key){const context=contexts.get(key);if(context)openModelQuestionSummary(context.value,{classificationSnapshot:context.classificationSnapshot});},
   mcQuestionSummaryPage(page){if(questionSummary){questionSummary.page=page;showQuestionSummary();}},
   mcQuestionSummaryQuery(query){if(!questionSummary)return;questionSummary.query=query;questionSummary.page=1;showQuestionSummary();const input=document.getElementById('mc-summary-search');input?.focus();input?.setSelectionRange(query.length,query.length);},
   mcQuestionSummarySource(source){if(questionSummary){questionSummary.source=source;questionSummary.page=1;showQuestionSummary();}},
@@ -256,18 +258,18 @@ export const actions={
     const commit=()=>{if(picker!==session||contexts.get(session.key)!==context||context.readOnly)return;context.value.methods=methods;picker=null;UI.closeModal();changed(context);};
     if(!confirmMethodCapabilities({...context.capabilityContext,methods,onConfirm:commit}))commit();
   },
-  mcQuestions(key){const context=contexts.get(key);if(!context)return;const questions=listComposerQuestions(),sources=sourceSelections(context.value,questions);picker={type:'questions',key,questions,query:'',groupId:'',source:'',page:1,manual:new Set(),groups:new Map(),tagSelection:{},onlySelected:false,error:''};for(const source of sources){if(source.type==='group')picker.groups.set(source.groupId,{name:source.name,ids:new Set(source.questionIds)});else for(const id of source.questionIds||[])picker.manual.add(id);}showQuestionPicker();},
+  mcQuestions(key){const context=contexts.get(key);if(!context)return;const questions=listComposerQuestions(context.classificationSnapshot),sources=sourceSelections(context.value,questions);picker={type:'questions',key,questions,tagProvider:frozenClassificationProvider(context.classificationSnapshot),query:'',groupId:'',source:'',page:1,manual:new Set(),groups:new Map(),tagSelection:{},onlySelected:false,error:''};for(const source of sources){if(source.type==='group')picker.groups.set(source.groupId,{name:source.name,ids:new Set(source.questionIds)});else for(const id of source.questionIds||[])picker.manual.add(id);}showQuestionPicker();},
   mcQuestionGroup(value){if(picker?.type!=='questions'||contexts.get(picker.key).readOnly)return;picker.groupId=value;picker.page=1;showQuestionPicker();},
   mcQuestionSource(value){if(picker?.type!=='questions')return;picker.source=value;picker.page=1;showQuestionPicker();},
-  mcQuestionTag(dimension,value){if(picker?.type!=='questions'||!Tags.listTagDimensions().some(d=>d.id===dimension))return;picker.tagSelection[dimension]=value?[value]:[];picker.page=1;showQuestionPicker();},
+  mcQuestionTag(dimension,value){if(picker?.type!=='questions'||!(picker.tagProvider.getDimensions?.()||Tags.listTagDimensions()).some(d=>d.id===dimension))return;picker.tagSelection[dimension]=value?[value]:[];picker.page=1;showQuestionPicker();},
   mcQuestionOnlySelected(on){if(picker?.type!=='questions')return;picker.onlySelected=on;picker.page=1;showQuestionPicker();},
   mcQuestionClear(){if(picker?.type!=='questions'||contexts.get(picker.key).readOnly)return;picker.manual.clear();picker.groups.clear();picker.error='';showQuestionPicker();},
   mcQuestionRemove(id){if(picker?.type!=='questions'||contexts.get(picker.key).readOnly)return;setQuestionSelection(id,false);showQuestionPicker();},
   mcQuestionSelectFiltered(){if(picker?.type!=='questions'||contexts.get(picker.key).readOnly||picker.onlySelected)return;for(const row of picker.filtered||[])setQuestionSelection(row.id,true);showQuestionPicker();},
-  mcRemoveUnavailable(){if(picker?.type!=='questions'||contexts.get(picker.key).readOnly)return;const ids=new Set(listComposerQuestions().map(row=>row.id));picker.manual=new Set([...picker.manual].filter(id=>ids.has(id)));for(const group of picker.groups.values())group.ids=new Set([...group.ids].filter(id=>ids.has(id)));picker.questions=listComposerQuestions();showQuestionPicker();},
+  mcRemoveUnavailable(){if(picker?.type!=='questions'||contexts.get(picker.key).readOnly)return;const ids=new Set(listComposerQuestions().map(row=>row.id));picker.manual=new Set([...picker.manual].filter(id=>ids.has(id)));for(const group of picker.groups.values())group.ids=new Set([...group.ids].filter(id=>ids.has(id)));picker.questions=listComposerQuestions(contexts.get(picker.key).classificationSnapshot);showQuestionPicker();},
   mcQuestionSelect(id,on){if(picker?.type!=='questions'||contexts.get(picker.key).readOnly)return;setQuestionSelection(id,on);showQuestionPicker();},
   mcQuestionPageSelect(on){if(picker?.type!=='questions'||contexts.get(picker.key).readOnly)return;for(const row of picker.visible)setQuestionSelection(row.id,on);showQuestionPicker();},
-  mcConfirmQuestions(){if(picker?.type!=='questions')return;const context=contexts.get(picker.key);if(context.readOnly)return;const available=new Set(listComposerQuestions().map(row=>row.id));if([...pendingIds()].some(id=>!available.has(id))){picker.error='部分题目已删除或不再可用，请移除后确认';picker.questions=listComposerQuestions();showQuestionPicker();return;}context.value.questionSelection={sources:pendingSources()};picker=null;UI.closeModal();changed(context);},
+  mcConfirmQuestions(){if(picker?.type!=='questions')return;const context=contexts.get(picker.key);if(context.readOnly)return;const available=new Set(listComposerQuestions().map(row=>row.id));if([...pendingIds()].some(id=>!available.has(id))){picker.error='部分题目已删除或不再可用，请移除后确认';picker.questions=listComposerQuestions(context.classificationSnapshot);showQuestionPicker();return;}context.value.questionSelection={sources:pendingSources()};picker=null;UI.closeModal();changed(context);},
   mcPickerQuery(query){if(!picker)return;picker.query=query;picker.page=1;picker.type==='methods'?showMethodPicker():showQuestionPicker();const input=document.getElementById(picker.type==='methods'?'mc-method-search':'mc-question-search');input?.focus();input?.setSelectionRange(query.length,query.length);},
   mcPickerPage(page){if(!picker)return;picker.page=page;picker.type==='methods'?showMethodPicker():showQuestionPicker();},
   mcPickerClose(){picker=null;methodEditor=null;UI.closeDrawer();UI.closeModal();},

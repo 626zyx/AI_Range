@@ -17,7 +17,7 @@ import { actions as reportFormatActions, mountReportDocument } from './pages/rep
 import { posturePage, mountPosture, actions as postureActions } from './pages/posture.js';
 import { welcomePage, mountWelcome, actions as workbenchActions } from './pages/welcome.js';
 import { tasksPage, taskDetailPage, draftsPage, actions as taskActions } from './pages/tasks.js';
-import { resultsPage, comparePage, actions as resultActions } from './pages/results.js';
+import { reportComparePage, actions as compareActions } from './pages/report-compare.js';
 import { reportsPage, reportDetailPage, actions as reportActions } from './pages/reports.js';
 import { attackStrategyPage, guardStrategyPage, actions as strategyActions } from './pages/strategy.js';
 import { methodsPage, banksPage, actions as libraryActions } from './pages/library.js';
@@ -71,6 +71,7 @@ router.register('exercise', 'drafts', exerciseHubPage);
 router.register('exercise', 'task-create', taskWizardPage);
 router.register('exercise', 'reports', exerciseHubPage);
 router.register('exercise', 'report-detail', exerciseHubPage);
+router.register('exercise', 'report-compare', reportComparePage);
 /* Agent 演练：独立栏目，三个子页与模型演练同构但实现分离 */
 router.register('agent', 'ag-tasks', exerciseHubPage);
 router.register('agent', 'ag-task-detail', exerciseHubPage);
@@ -79,6 +80,7 @@ router.register('agent', 'ag-task-create', taskWizardPage);
 router.register('agent', 'webide', agentWebIdePage);
 router.register('agent', 'ag-reports', exerciseHubPage);
 router.register('agent', 'ag-report-detail', exerciseHubPage);
+router.register('agent', 'ag-report-compare', reportComparePage);
 router.register('strategy', 'authoring', resourceAuthoringPage);
 router.register('strategy', 'bank-authoring', modelBankAuthoringPage);
 router.register('strategy', 'strategy-create', strategyEditorPage);
@@ -123,7 +125,7 @@ window.App = Object.assign(
   postureActions,
   workbenchActions,
   taskActions,
-  resultActions,
+  compareActions,
   reportActions,
   reportFormatActions,
   strategyActions,

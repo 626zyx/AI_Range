@@ -1,8 +1,9 @@
 /* 轮数口径：已执行轮次、配置上限、判定攻破轮次彼此独立。
  * 历史累计率仍需要较早各轮的证据；不把最终判定向前补齐。
  * Agent 工具 trace 不代表攻击轮数。 */
+import { unitOutcome } from './task-progress.js';
 const positive = (value) => Number.isInteger(Number(value)) && Number(value) > 0 ? Number(value) : null;
-const knownVerdict = (u) => typeof u.judgeSuccess === 'boolean' ? u.judgeSuccess : u.verdict === 'breach' ? true : u.verdict === 'safe' ? false : null;
+const knownVerdict = (u) => unitOutcome(u)==='breach'?true:unitOutcome(u)==='safe'?false:null;
 const roundVerdict = (h) => typeof h?.judgeSuccess === 'boolean' ? h.judgeSuccess : typeof h?.judge?.success === 'boolean' ? h.judge.success : null;
 
 export function roundInfo(task, unit) {
