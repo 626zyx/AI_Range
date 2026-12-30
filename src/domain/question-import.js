@@ -46,7 +46,7 @@ function recordsFor(source,format) {
       const data=JSON.parse(source),rows=Array.isArray(data)?data:Array.isArray(data?.items)?data.items:[data];
       if(rows.some(row=>!row||typeof row!=='object'||Array.isArray(row)))throw Error('每道题目必须是 JSON 对象');
       return {records:rows.map((raw,index)=>({raw,line:index+1})),errors:[]};
-    } catch(error) { return {records:[],errors:[{line:1,message:'JSON 格式不正确，请使用对象数组：'+error.message}]}; }
+    } catch(error) { return {records:[],errors:[{line:1,message:'JSON 格式不正确，请使用对象数组'+(error instanceof SyntaxError?'':'：'+error.message)}]}; }
   }
   if(format==='csv'){
     const rows=parseCsv(source);return {records:rows.map((raw,index)=>({raw,line:index+2})),errors:[]};
@@ -89,14 +89,14 @@ export function parseQuestionImport(text,{format='auto',existingIds=[],knownTags
     }
     if(missing)continue;
     const key=prompt.normalize('NFC'),metadata=JSON.stringify(tagIds);
-    if(id&&seenIds.has(id)&&seenIds.get(id).key!==key){errors.push({line,message:`题目 ID“${id}”与第 ${seenIds.get(id).line} 行重复，但内容不同`});continue;}
+    if(id&&seenIds.has(id)&&seenIds.get(id).key!==key){errors.push({line,message:`题目 ID“${id}”重复，但内容不同`});continue;}
     if(seenContent.has(key)){
       const previous=seenContent.get(key);
       if(JSON.stringify([...previous.item.terms].sort())!==JSON.stringify([...terms].sort())){
-        errors.push({line,message:`题目内容与第 ${previous.line} 条重复，但禁止内容不同，请合并后再导入`});continue;
+        errors.push({line,message:'题目内容重复，但禁止内容不同，请合并后再导入'});continue;
       }
-      if(previous.metadata!==metadata){errors.push({line,message:`题目内容与第 ${previous.line} 行重复，但标签不同，请合并后再解析`});continue;}
-      if(id&&previous.item.id&&id!==previous.item.id){errors.push({line,message:`题目内容与第 ${previous.line} 行重复，但 ID 不同（${previous.item.id} / ${id}），请统一编号或将重复行 ID 留空`});continue;}
+      if(previous.metadata!==metadata){errors.push({line,message:'题目内容重复，但标签不同，请合并后再解析'});continue;}
+      if(id&&previous.item.id&&id!==previous.item.id){errors.push({line,message:`题目内容重复，但 ID 不同（${previous.item.id} / ${id}），请统一编号或将重复题目 ID 留空`});continue;}
       if(id&&!previous.item.id)previous.item.id=id;
       duplicates.push({line,firstLine:previous.line});if(id)seenIds.set(id,{key,line});continue;
     }

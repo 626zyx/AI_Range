@@ -1,3 +1,4 @@
+import { matchesKeyword } from '../domain/input-rules.js';
 import { generatedName } from '../domain/input-rules.js';
 import { reviewLines, reviewLinesHelp, questionReviewText } from '../domain/question-review.js';
 import * as UI from '../core/ui.js';
@@ -58,7 +59,7 @@ function filteredQuestions(rows) {
   const query = view.query.trim().toLowerCase();
   return rows.filter(row => (!view.source || row.source === view.source) && (!view.status || row.status === view.status)
     && matchesTagSelection(row.tagIds,view.tagSelection)
-    && (!query || row.title.toLowerCase().includes(query)));
+    && (matchesKeyword(query, row.title)));
 }
 const tagText = (names=[]) => names.length ? UI.tagList(names) : '<span class="faint">—</span>';
 const otherTagText = (names, dimensions) => {const value=dimensions.filter(d=>!d.system&&(names[d.id]||[]).length).map(d=>d.name+'：'+names[d.id].join('、')).join('；');return '<span class="ql-cell-text" title="'+e(value||'—')+'">'+e(value||'—')+'</span>';};
@@ -168,7 +169,7 @@ const groupById = (kind, id) => groupRows(kind).find(row => row.id === id);
 export function resourceGroupsPanel(kind, context) {
   groupContexts.set(kind, context); const state = groupView(kind), query = state.query.trim().toLowerCase();
   const resources = new Map(context.resources().map(row => [row.id, row]));
-  const rows = groupRows(kind).filter(row => !query || row.name.toLowerCase().includes(query));
+  const rows = groupRows(kind).filter(row => matchesKeyword(query, row.name));
   const filters = UI.filters({ search: { label: '搜索', id: 'rg-query', value: state.query, placeholder: '搜索分组名称', oninput: 'App.rgFilter(' + JSON.stringify(kind) + ',"query",this.value)' }, right: UI.btn('新建分组', { kind: 'primary', ico: 'plus', onclick: call('rgEdit', kind) }) });
   const table = UI.pagedTable('resource-groups-' + kind, [
     { title: '分组名称', render: row => UI.linkBtn(row.name, { onclick: call('rgDetail', kind, row.id) }) + (row.description ? '<div class="faint text-support">' + e(row.description) + '</div>' : '') },
@@ -194,7 +195,7 @@ function renderGroupEditor() {
   const dimensions=Tags.listTagDimensions();
   current.tagSelection=normalizeTagSelection(current.tagSelection);
   const availableIds=new Set(all.map(row=>row.id)),unavailable=[...current.memberIds].filter(id=>!availableIds.has(id));
-  const matching=all.filter(row=>(!current.source||row.source===current.source)&&matchesTagSelection(row.groupTags,current.tagSelection)&&(!query||row.title.toLowerCase().includes(query)));
+  const matching=all.filter(row=>(!current.source||row.source===current.source)&&matchesTagSelection(row.groupTags,current.tagSelection)&&(matchesKeyword(query, row.title, row.goal)));
   current.matchingRows=matching;
   const visible=current.onlySelected?matching.filter(row=>current.memberIds.has(row.id)):matching;
   const pg=UI.paginate('resource-group-picker',visible);current.pageRows=pg.slice;
@@ -202,7 +203,7 @@ function renderGroupEditor() {
   const checkedCount=pg.slice.filter(row=>checkboxIds.has(row.id)).length,selectedAll=pg.slice.length>0&&checkedCount===pg.slice.length;
   const summary=renderSelectionSummary({count:current.memberIds.size,unit:current.kind==='question'?'道题目':'个环境',onlySelected:current.onlySelected,onOnlySelected:'App.rgOnlySelected(this.checked)',onClear:'App.rgClearSelection()'});
   const filter=renderTagFilter('resource-group-picker',{getSelection:()=>groupEditor?.tagSelection||{},onChange:selection=>{if(!groupEditor)return;collectGroup();groupEditor.tagSelection=selection;UI.resetPage('resource-group-picker');renderGroupEditor();},label:'标签'});
-  const filters=UI.filters({search:{label:'搜索',id:'rg-picker-query',value:current.query,placeholder:'搜索'+(current.kind==='question'?'题目内容':'环境名称'),oninput:'App.rgSearchMembers(this.value)'},selects:[{html:filter},{label:'来源',id:'rg-picker-source',value:current.source,options:[['','全部来源'],['system','系统'],['custom','自建']],onchange:'App.rgMemberSource(this.value)'}]});
+  const filters=UI.filters({search:{label:'搜索',id:'rg-picker-query',value:current.query,placeholder:'搜索'+(current.kind==='question'?'题目内容':'环境名称或目标内容'),oninput:'App.rgSearchMembers(this.value)'},selects:[{html:filter},{label:'来源',id:'rg-picker-source',value:current.source,options:[['','全部来源'],['system','系统'],['custom','自建']],onchange:'App.rgMemberSource(this.value)'}]});
   const table=UI.table([
     {title:'<input type="checkbox" aria-label="全选当前页成员" '+(selectedAll?'checked ':'')+(!pg.slice.length?'disabled ':'')+'onchange="App.rgSelectPage(this.checked)">',raw:true,width:'42px',render:row=>'<input type="checkbox" aria-label="选择'+label+' '+e(row.title)+'" '+(checkboxIds.has(row.id)?'checked ':'')+'onchange="'+e('App.rgSelect('+JSON.stringify(row.id)+',this.checked)')+'">'},
     {title:label,width:'280px',render:row=>'<span class="rg-cell-text rg-member-prompt">'+e(row.title)+'</span>'},
@@ -233,10 +234,10 @@ function renderGroupDetail() {
   const classifications=new Map(Tags.getResourcesTags(kind,record.memberIds.filter(memberId=>resources.has(memberId))).map(row=>[row.id,row]));
   const members=record.memberIds.map(memberId=>({...resources.get(memberId)||{id:memberId,title:'成员已删除或暂不可用',status:'missing'},groupTags:classifications.get(memberId)||{names:{}}}));
   current.tagSelection=normalizeTagSelection(current.tagSelection);
-  const query=current.query.trim().toLowerCase(),rows=members.filter(row=>(!current.source||row.source===current.source)&&matchesTagSelection(row.groupTags,current.tagSelection)&&(!query||row.title.toLowerCase().includes(query)));
+  const query=current.query.trim().toLowerCase(),rows=members.filter(row=>(!current.source||row.source===current.source)&&matchesTagSelection(row.groupTags,current.tagSelection)&&(matchesKeyword(query, row.title, row.goal)));
   UI.setPage('resource-group-detail',current.page,{rerender:false});
   const pg=UI.paginate('resource-group-detail',rows);current.page=pg.page;
-  const filters=UI.filters({search:{label:'搜索',id:'rg-detail-query',value:current.query,placeholder:'搜索'+(kind==='question'?'题目内容':'环境名称'),oninput:'App.rgDetailFilter("query",this.value)'},selects:[{html:renderTagFilter('resource-group-detail',{getSelection:()=>groupDetailView?.tagSelection||{},onChange:selection=>{if(!groupDetailView)return;groupDetailView.tagSelection=selection;groupDetailView.page=1;renderGroupDetail();}})},{label:'来源',id:'rg-detail-source',value:current.source,options:[['','全部来源'],['system','系统'],['custom','自建']],onchange:'App.rgDetailFilter("source",this.value)'}]});
+  const filters=UI.filters({search:{label:'搜索',id:'rg-detail-query',value:current.query,placeholder:'搜索'+(kind==='question'?'题目内容':'环境名称或目标内容'),oninput:'App.rgDetailFilter("query",this.value)'},selects:[{html:renderTagFilter('resource-group-detail',{getSelection:()=>groupDetailView?.tagSelection||{},onChange:selection=>{if(!groupDetailView)return;groupDetailView.tagSelection=selection;groupDetailView.page=1;renderGroupDetail();}})},{label:'来源',id:'rg-detail-source',value:current.source,options:[['','全部来源'],['system','系统'],['custom','自建']],onchange:'App.rgDetailFilter("source",this.value)'}]});
   const table=UI.table([
     {title:kind==='question'?'题目内容':'环境名称',width:kind==='question'?'260px':'300px',cls:'rg-detail-title',render:row=>'<span class="ql-cell-text">'+e(row.title)+'</span>'},
     {title:'业务类型',width:'125px',render:row=>tagText(row.groupTags.names.business)},

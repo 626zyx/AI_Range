@@ -1,5 +1,6 @@
 /* Shared list presenter: filters are UI state; tasks and lifecycle stay in store. */
 import * as UI from '../core/ui.js';
+import { matchesKeyword } from '../domain/input-rules.js';
 import * as router from '../core/router.js';
 import * as store from '../domain/store.js';
 import { TASK_STATUS } from '../domain/constants.js';
@@ -70,13 +71,13 @@ export function taskListPage(type='model',draftsOnly=false){
     Object.assign(v,{q:'',targetId:'all',status:'all',sortKey:'createdAt',sortDesc:true});UI.resetPage(`tasks-${type}`);
   }
   const targets=[...new Map(all.filter(t=>t.targetId).map(t=>[targetKey(t,type),t.targetName])).entries()];
-  const rows=all.filter(t=>(v.status==='all'||t.status===v.status)&&(v.targetId==='all'||targetKey(t,type)===v.targetId)&&`${t.name} ${t.targetName} ${t.id}`.toLowerCase().includes(v.q.trim().toLowerCase()));
+  const rows=all.filter(t=>(v.status==='all'||t.status===v.status)&&(v.targetId==='all'||targetKey(t,type)===v.targetId)&&matchesKeyword(v.q, t.name));
   const date=t=>t.createdAt||t.startedAt||'';
   const updated=t=>t.updatedAt||t.finishedAt||t.startedAt||t.createdAt||'';
   const sortDate=t=>{const value=v.sortKey==='createdAt'?date(t):updated(t);return value?Date.parse(value):null;};
   rows.sort((a,b)=>compareValues(sortDate(a),sortDate(b),v.sortDesc));
   return `${UI.pageHead('演练任务',{actions:UI.btn('新建演练任务',{kind:'primary',ico:'plus',onclick:type==='agent'?'App.newAgTask()':'App.newTask()'})})}
-  ${UI.filters({search:{id:`tl-${type}-q`,label:'搜索',value:v.q,placeholder:'搜索任务或靶标',oninput:`App.taskListFilter('${type}','q',this.value)`},selects:[
+  ${UI.filters({search:{id:`tl-${type}-q`,label:'搜索',value:v.q,placeholder:'搜索任务名称',oninput:`App.taskListFilter('${type}','q',this.value)`},selects:[
     {id:`tl-${type}-target`,label:'靶标',value:v.targetId,options:[['all','全部靶标'],...targets],onchange:`App.taskListFilter('${type}','targetId',this.value)`},
     {id:`tl-${type}-status`,label:'状态',value:v.status,options:[['all','全部状态'],...Object.entries(TASK_STATUS).map(([k,s])=>[k,s.label])],onchange:`App.taskListFilter('${type}','status',this.value)`},
   ]})}

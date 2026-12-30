@@ -1,3 +1,4 @@
+import { matchesKeyword } from '../domain/input-rules.js';
 import * as UI from '../core/ui.js';
 import { renderSelectionFooter } from '../core/selection-summary.js';
 import { getPlatformConnection, listPlatformConnections } from '../domain/asset-intake.js';
@@ -9,7 +10,7 @@ const e = UI.esc;
 let picker = null;
 const connected = row => row?.state === 'connected';
 const statusText = row => connected(row) ? '已连通' : ['error', 'partial'].includes(row.state) ? '连接异常' : '未连通';
-const visibleRows = current => listPlatformConnections().filter(row => row.name.toLowerCase().includes(current.query.trim().toLowerCase())
+const visibleRows = current => listPlatformConnections().filter(row => matchesKeyword(current.query, row.name)
   && (current.status === 'all' || (current.status === 'connected' ? connected(row) : !connected(row))));
 const hostFor = current => picker === current ? document.querySelector('#modal.open .aps-picker') : null;
 

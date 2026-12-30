@@ -1,3 +1,4 @@
+import { matchesKeyword } from './input-rules.js';
 import { assertStructuredText } from './file-limits.js';
 import { shortText, longText, textError, generatedName, copyName, characterCount, searchText } from './input-rules.js';
 import { models, agents } from './store.js';
@@ -45,7 +46,7 @@ export function getAssetSnapshot(id,version){const x=current(id,version);return 
 export function getArchivedAgentSnapshot(id,version){const x=archivedAgentVersions.get(key(id,version));return x?clone(x):null;}
 export function listAssetVersions(id){return clone(directory.get(id)?.versions||[]);}
 export function selectAssetVersion(id,version){if(!current(id,version))throw Error('资产版本不存在');chosen.set(id,cv(version));return getAsset(id);}
-export function listAssets({kind,status,query,sourceStatus}={}){const q=clean(query).toLowerCase();return [...directory.values()].filter(record=>!record.archived).map(record=>getAsset(record.id)).filter(x=>(!kind||kind==='all'||x.kind===kind)&&(!status||status==='all'||x.status===status)&&(!sourceStatus||sourceStatus==='all'||x.sourceStatus===sourceStatus)&&(!q||[x.id,x.name,x.owner,x.source].join(' ').toLowerCase().includes(q)));}
+export function listAssets({kind,status,query,sourceStatus}={}){const q=clean(query).toLowerCase();return [...directory.values()].filter(record=>!record.archived).map(record=>getAsset(record.id)).filter(x=>(!kind||kind==='all'||x.kind===kind)&&(!status||status==='all'||x.status===status)&&(!sourceStatus||sourceStatus==='all'||x.sourceStatus===sourceStatus)&&matchesKeyword(q, x.id, x.name));}
 export function listTestableAssets({kind}={}){return [...directory.values()].filter(record=>!record.archived).flatMap(r=>r.versions).filter(x=>x.status==='ready'&&x.sourceStatus!=='已停用'&&!x.busy&&(!kind||x.kind===kind)).map(clone);}
 export function markAssetUsed(id,version,taskId){const x=current(id,version);if(!x)throw Error('资产版本不存在');if(!clean(taskId))throw Error('请提供演练任务 ID');x.immutable=true;if(!x.usedBy.includes(taskId))x.usedBy.push(taskId);emit();return clone(x);}
 export function assetErrors(data,{referenceIds=[]}={}){
@@ -138,7 +139,7 @@ export function modelResourceErrors(data){
 export function listModelResources({query=''}={}){
  const q=clean(query).toLowerCase();
  return [...directory.values()].filter(record=>record.kind==='model'&&!record.archived).map(record=>getAsset(record.id,record.latestVersion))
-  .filter(asset=>!q||[asset.name,asset.id,asset.apiModel,asset.baseUrl].join(' ').toLowerCase().includes(q));
+  .filter(asset=>matchesKeyword(q, asset.name, asset.apiModel));
 }
 
 export function deleteModelResource(id){
@@ -240,9 +241,9 @@ export function deleteManualAgent(id,version){
 export function updateAssetConnection(id,version,data){return saveAsset({...data,id,version},{mode:'connection'});}
 export function parseAssetImport(text,format='json'){
   assertStructuredText(text);
- const source=String(text).replace(/^\uFEFF/,'');if(format==='json'||clean(source).startsWith('[')||clean(source).startsWith('{')){const p=JSON.parse(source),items=Array.isArray(p)?p:p.assets;if(!Array.isArray(items)||items.some(x=>!x||typeof x!=='object'||Array.isArray(x)))throw Error('JSON 需为资产对象数组或包含 assets 数组');return items;}
+ const source=String(text).replace(/^\uFEFF/,'');if(format==='json'||clean(source).startsWith('[')||clean(source).startsWith('{')){let p;try{p=JSON.parse(source);}catch{throw Error('JSON 格式不正确，请使用资产对象数组或包含 assets 数组的对象');}const items=Array.isArray(p)?p:p.assets;if(!Array.isArray(items)||items.some(x=>!x||typeof x!=='object'||Array.isArray(x)))throw Error('JSON 需为资产对象数组或包含 assets 数组');return items;}
  const rows=[];let row=[],cell='',quoted=false;for(let i=0;i<source.length;i++){const c=source[i];if(c==='"'){if(quoted&&source[i+1]==='"'){cell+='"';i++;}else quoted=!quoted;}else if(c===','&&!quoted){row.push(cell);cell='';}else if((c==='\n'||c==='\r')&&!quoted){if(c==='\r'&&source[i+1]==='\n')i++;row.push(cell);if(row.some(clean))rows.push(row);row=[];cell='';}else cell+=c;}
- if(quoted)throw Error('CSV 引号未闭合');row.push(cell);if(row.some(clean))rows.push(row);if(rows.length<2)throw Error('CSV 需要表头和资产记录');const heads=rows.shift().map(clean);if(new Set(heads).size!==heads.length||heads.some(k=>!k))throw Error('CSV 表头不可为空或重复');return rows.map((vals,i)=>{if(vals.length!==heads.length)throw Error('CSV 第 '+(i+2)+' 行列数不一致');return Object.fromEntries(heads.map((k,j)=>[k,vals[j]]));});
+ if(quoted)throw Error('CSV 引号未闭合');row.push(cell);if(row.some(clean))rows.push(row);if(rows.length<2)throw Error('CSV 需要表头和资产记录');const heads=rows.shift().map(clean);if(new Set(heads).size!==heads.length||heads.some(k=>!k))throw Error('CSV 表头不可为空或重复');return rows.map((vals,i)=>{if(vals.length!==heads.length)throw Error('CSV 列数不一致');return Object.fromEntries(heads.map((k,j)=>[k,vals[j]]));});
 }
 export function previewAssets(items){const refs=items.filter(x=>x.kind==='model').map(x=>clean(x.id)).filter(Boolean),seen=new Set();return items.map((raw,i)=>{const id=clean(raw.id),record=directory.get(id),prev=record&&current(id,record.latestVersion),data=normalize(raw,prev||{}),errors=assetErrors(data,{referenceIds:refs});if(!id)errors.push('批量清单需填写稳定且唯一的 id');else if(!/^[\w.:-]{1,100}$/.test(id))errors.push('id 格式不正确');if(seen.has(id))errors.push('同一批次资产 ID 重复');seen.add(id);if(record&&record.kind!==data.kind)errors.push('同一 ID 已属于其他资产类型');if(prev?.busy)errors.push('该资产正在进行连通检查');const changed=prev?diff(data,prev):[],testChanged=changed.some(k=>testKeys.includes(k)),connectionChanged=changed.some(k=>connKeys.includes(k)),metadataChanged=changed.some(k=>metaKeys.includes(k)),secretChanged=Boolean(clean(raw.apiKey))&&secrets.get(key(id,prev?.version))!==clean(raw.apiKey),nextVersion='V'+(Math.max(...(record?.versions||[]).map(x=>vn(x.version)),0)+1),operation=!record?'新增 V1':testChanged?'新版本 '+nextVersion:connectionChanged||secretChanged?'连接修订 R'+((prev?.connectionRevision||0)+1):metadataChanged?'同步资产信息':'内容未变';return{row:i+1,id,data:{...data,id},raw:{...raw,id},errors,operation,existingId:record?.id||null};});}
 export function importAssets(items){const preview=previewAssets(items),imported=[],changed=[],errors=preview.filter(x=>x.errors.length).map(x=>({row:x.row,errors:x.errors}));for(const item of preview.filter(x=>!x.errors.length).sort((a,b)=>(a.data.kind==='model'?0:1)-(b.data.kind==='model'?0:1))){try{const mode=item.operation.startsWith('新版本 ')?'new-version':'edit',result=item.operation==='内容未变'?getAsset(item.id,directory.get(item.id).latestVersion):saveAsset(item.raw,{mode});imported.push(result);if(item.operation!=='内容未变')changed.push(result);}catch(error){errors.push({row:item.row,errors:[error.message]});}}return{imported,changed,errors};}

@@ -1,3 +1,4 @@
+import { matchesKeyword } from '../domain/input-rules.js';
 import * as UI from '../core/ui.js';
 import * as router from '../core/router.js';
 import { renderLevelDefinition } from '../core/result-level-badge.js';
@@ -56,11 +57,11 @@ function mapping(rule) {
 export function dataRulePage() {
   closeMappingTooltip();
   let rows = listResultLevelRules().filter(rule => ['model', 'agent'].includes(rule.source));
-  if (view.q.trim()) rows = rows.filter(rule => `${rule.name} ${resultLevelMetric(rule.metricId)?.label}`.toLowerCase().includes(view.q.trim().toLowerCase()));
+  if (view.q.trim()) rows = rows.filter(rule => matchesKeyword(view.q, rule.name));
   if (view.source !== 'all') rows = rows.filter(rule => resultLevelMetric(rule.metricId)?.source === view.source);
   if (view.enabled !== 'all') rows = rows.filter(rule => rule.enabled === (view.enabled === 'on'));
   const filters = UI.filters({
-    search: { label: '搜索', id: 'dl-q', value: view.q, placeholder: '规则名称、指标名称', oninput: "App.dlFilter('q',this.value)" },
+    search: { label: '搜索', id: 'dl-q', value: view.q, placeholder: '搜索规则名称', oninput: "App.dlFilter('q',this.value)" },
     selects: [
       { label: '演练类型', id: 'dl-source', value: view.source, options: [['all', '全部类型'], ['model', '模型演练'], ['agent', '智能体演练']], onchange: "App.dlFilter('source',this.value)" },
       { label: '状态', id: 'dl-enabled', value: view.enabled, options: [['all', '全部状态'], ['on', '启用'], ['off', '停用']], onchange: "App.dlFilter('enabled',this.value)" },

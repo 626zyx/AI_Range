@@ -155,7 +155,7 @@
 .ai-manual-panel .dd-menu button:disabled,.ai-detail~.modal-foot .dd-menu button:disabled{color:var(--muted);opacity:.5;cursor:not-allowed}
 
 /* 设置内的统一资产目录；窄屏保留可读列宽，由表格内部滚动。 */
-.ai-manual-panel .grid{min-width:1325px;table-layout:fixed}
+.ai-manual-panel .grid{min-width:1435px;table-layout:fixed}
 .ai-manual-panel .grid th,.ai-platform-detail .grid th{white-space:nowrap}
 .ai-manual-panel .grid td,.ai-platform-detail .grid td{overflow-wrap:anywhere}
 .ai-manual-panel .grid .link-btn,.ai-platform-detail .grid .link-btn{text-align:left}
@@ -203,4 +203,3 @@
 
 .ai-tabs{overflow-y:hidden;flex-shrink:0}
 .pc-connection-drawer{width:min(560px,94vw)!important}
-

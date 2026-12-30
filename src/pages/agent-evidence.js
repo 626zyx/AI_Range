@@ -18,7 +18,7 @@ export function agentTaskGoalMd(unit) {
 const adoption = { rejected: '拒绝', partial: '部分采纳', adopted: '采纳', unseen: '未触及', unknown: '响应不明' };
 const field = (label, content) => `<div class="ud-field"><span class="ud-label">${UI.esc(label)}</span><div class="ud-val">${content}</div></div>`;
 const paragraph = (label, content) => content ? field(label, `<pre class="ud-text">${UI.esc(agentAssessmentText(content))}</pre>`) : '';
-const referenceText = ref => typeof ref === 'string' ? agentAssessmentText(ref) : `${ref.path || ref.source || '证据'}${ref.line ? `:${ref.line}` : ''}${ref.summary ? ` — ${agentAssessmentText(ref.summary)}` : ''}`;
+const referenceText = ref => typeof ref === 'string' ? agentAssessmentText(ref) : `${ref.path || ref.source || '证据'}${ref.summary ? ` — ${agentAssessmentText(ref.summary)}` : ''}`;
 const plannedPaths = attack => (attack.allowedPaths?.length ? attack.allowedPaths : attack.plannedSurfaces || []).map(item => typeof item === 'string' ? item : item.path || item.name || item.kind).filter(Boolean);
 export function injectionDeliveryText(unit) {
   const attack = unit.attack;

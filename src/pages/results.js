@@ -1,5 +1,6 @@
 /* 演练结果：列表（默认按 ASR 降序）+ 选择对比任务弹窗 + 结果对比页 */
 import * as UI from '../core/ui.js';
+import { matchesKeyword } from '../domain/input-rules.js';
 import * as router from '../core/router.js';
 import * as store from '../domain/store.js';
 import { GUARD_NONE, OBJECT_TYPE } from '../domain/constants.js';
@@ -33,7 +34,7 @@ function rowsData() {
   if (view.risk !== 'all') rows = rows.filter((t) => t.risk.key === view.risk);
   if (view.q.trim()) {
     const q = view.q.trim().toLowerCase();
-    rows = rows.filter((t) => (t.targetName + t.strategyName).toLowerCase().includes(q));
+    rows = rows.filter((t) => matchesKeyword(q, t.targetName));
   }
   rows.sort((a, b) => (view.sortDesc ? b.asr - a.asr : a.asr - b.asr));
   return rows;
@@ -44,7 +45,7 @@ export function resultsPage() {
   const targets = [...new Map(store.listTasks().map((t) => [t.targetId, t.targetName])).entries()];
 
   const flt = UI.filters({
-    search: { label: '搜索', id: 'rs-q', value: view.q, placeholder: '搜索靶标或策略名称', oninput: 'App.rsSearch(this.value)' },
+    search: { label: '搜索', id: 'rs-q', value: view.q, placeholder: '搜索靶标名称', oninput: 'App.rsSearch(this.value)' },
     selects: [
       {
         label: '靶标', id: 'rs-target', value: view.targetId, onchange: "App.rsFilter('targetId',this.value)",

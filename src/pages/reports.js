@@ -1,5 +1,6 @@
 /* 演练报告：列表 + 报告详情（结果分析 / 攻防明细）+ 导出 */
 import * as UI from '../core/ui.js';
+import { matchesKeyword } from '../domain/input-rules.js';
 import { guardStats } from '../domain/report-guard-stats.js';
 import { renderSelectionFooter } from '../core/selection-summary.js';
 import { classificationFields } from '../domain/task-classification.js';
@@ -52,13 +53,13 @@ export function reportsPage() {
   if (view.targetId !== 'all') rows = rows.filter((r) => store.getReportTask(r.taskId)?.targetId === view.targetId);
   if (view.q.trim()) {
     const q = view.q.trim().toLowerCase();
-    rows = rows.filter((r) => [r.name,r.targetName].join(' ').toLowerCase().includes(q));
+    rows = rows.filter((r) => matchesKeyword(q, r.name));
   }
   rows.sort((a, b) => (view.sortDesc ? String(b.createdAt || '').localeCompare(a.createdAt || '') : String(a.createdAt || '').localeCompare(b.createdAt || '')));
   const targets = [...new Map(store.listReports().map(r => [store.getReportTask(r.taskId)?.targetId, r.targetName]).filter(([id]) => id)).entries()];
 
   const flt = UI.filters({
-    search: { label: '搜索', id: 'rp-q', value: view.q, placeholder: '搜索报告名称或靶标名称', oninput: 'App.rpSearch(this.value)' },
+    search: { label: '搜索', id: 'rp-q', value: view.q, placeholder: '搜索报告名称', oninput: 'App.rpSearch(this.value)' },
     selects: [
       {
         label: '靶标', id: 'rp-target', value: view.targetId, onchange: 'App.rpFilter("targetId",this.value)',
@@ -311,7 +312,7 @@ function analysisHTML(t, { includeResult = false } = {}) {
 function filteredUnits(t) {
   const tagSelection = reportTags(t);
   return t.units.filter((u) => {
-    if (detail.query.trim() && !String(u.target || '').toLowerCase().includes(detail.query.trim().toLowerCase())) return false;
+    if (!matchesKeyword(detail.query, reportQuestionText(u.target))) return false;
     if (detail.method !== 'all' && u.method !== detail.method) return false;
     if (detail.verdict !== 'all' && verdictOf(u).key !== detail.verdict) return false;
     if (!matchesTagSelection(reportTagIds(t, u), tagSelection)) return false;

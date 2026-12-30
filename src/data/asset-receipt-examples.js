@@ -4,9 +4,9 @@ export function buildAssetReceiptExamples(apiAssets = []) {
   const successItem=(index,status)=>{
     const asset=unique[index];
     return {index:index+1,assetId:asset?.assetId||`receipt-demo-accepted-${index+1}`,name:asset?.name||['知识检索应用','文档解析应用','财务助手应用'][index],
-      version:asset?.enterpriseVersion||'1.0.0',status,errors:[],...(asset?{directoryId:asset.id}:{note:'仅用于说明成功状态的演示项，当前目录未登记。'})};
+      assetType:asset?.assetType||['agent','software_artifact','other'][index],version:asset?.enterpriseVersion||'1.0.0',status,errors:[],...(asset?{directoryId:asset.id}:{note:'仅用于说明成功状态的演示项，当前目录未登记。'})};
   };
-  const failedItem=(index,assetId,name,reason)=>({index,assetId,name,version:'1.0.0',status:'failed',errors:[reason]});
+  const failedItem=(index,assetId,name,reason)=>({index,assetId,name,assetType:'software_artifact',version:'1.0.0',status:'failed',errors:[reason]});
   const note='预置演示批次，仅说明接收状态，不代表真实请求或本次写入；不会修改资产目录，也不会自动继续处理。';
   const batch=(id,time,status,items,extra={})=>({id:'receipt-demo-'+id,requestId:'enterprise-demo-'+id,receivedAt:'2026-12-09T'+time+'+08:00',status,total:items.length,items,errors:[],demonstration:true,note,...extra});
   return [

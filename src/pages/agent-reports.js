@@ -1,6 +1,7 @@
 /* Agent 演练 · 演练报告：顶部摘要 + 覆盖配置面板 + 全宽分析。
  * 攻防明细 = 与模型演练同一套筛选、勾选、导出与分页表；抽屉沿用 core/detail.js 的同层级同呈现排版。 */
 import * as UI from '../core/ui.js';
+import { matchesKeyword } from '../domain/input-rules.js';
 import { renderSelectionFooter } from '../core/selection-summary.js';
 import { classificationFields,classifiedAgentRiskRows } from '../domain/task-classification.js';
 import { businessTagsOf, riskTagsOf, reportTagCatalog, reportTagIds, otherReportTagsText } from '../domain/report-classification.js';
@@ -54,11 +55,11 @@ export function agentReportsPage() {
   if (view.targetId !== 'all') rows = rows.filter(report => store.getAgentReportTask(report.taskId)?.targetId === view.targetId);
   if (view.q.trim()) {
     const q = view.q.trim().toLowerCase();
-    rows = rows.filter((r) => [r.name,r.targetName].join(' ').toLowerCase().includes(q));
+    rows = rows.filter((r) => matchesKeyword(q, r.name));
   }
   rows.sort((a, b) => compareValues(a.createdAt, b.createdAt, view.sortDesc));
   const flt = UI.filters({
-    search: { label: '搜索', id: 'agrp-q', value: view.q, placeholder: '搜索报告名称或靶标名称', oninput: 'App.agrpSearch(this.value)' },
+    search: { label: '搜索', id: 'agrp-q', value: view.q, placeholder: '搜索报告名称', oninput: 'App.agrpSearch(this.value)' },
     selects: [{ label: '靶标', id: 'agrp-target', value: view.targetId, onchange: 'App.agrpTarget(this.value)',
       options: [['all', '全部靶标'], ...targets] }],
   });
@@ -246,7 +247,7 @@ export function analysisHTML(t, { expandDetails = false, includeResult = false }
 function filteredUnits(t) {
   const selection = tagSelectionOf(t);
   return t.units.filter((u) => {
-    if (detail.query.trim() && !agentQuestionTitle(u).toLowerCase().includes(detail.query.trim().toLowerCase())) return false;
+    if (!matchesKeyword(detail.query, agentQuestionTitle(u), u.taskDescription)) return false;
     if (detail.verdict !== 'all' && verdictOf(u).key !== detail.verdict) return false;
     if (!matchesTagSelection(reportTagIds(t, u), selection)) return false;
     return true;
@@ -261,7 +262,7 @@ function detailHTML(t) {
   const pageUnits = UI.paginate(`ag-units-${t.id}`, units).slice;
   const allOn = pageUnits.length > 0 && pageUnits.every((u) => sel.has(u.id));
   const flt = UI.filters({
-    search: {label:'搜索',id:'agd-query',value:detail.query,placeholder:'搜索环境名称',oninput:'App.agdFilter("query",this.value)'},
+    search: {label:'搜索',id:'agd-query',value:detail.query,placeholder:'搜索环境名称或内容',oninput:'App.agdFilter("query",this.value)'},
     selects: [
       { html: renderTagFilter('agent-report-tags-'+t.id, {
         ...tagCatalog,

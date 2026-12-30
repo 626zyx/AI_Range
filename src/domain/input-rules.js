@@ -20,6 +20,13 @@ export function longText(value, label = '说明', { required = false } = {}) {
   return descriptionText(value);
 }
 export const searchText = value => shortText(value, '搜索关键字', { required: false }).toLocaleLowerCase();
+
+// Callers explicitly choose identity/content fields; classification stays in filters.
+export function matchesKeyword(query, ...values) {
+  const needle = String(query ?? '').trim().toLowerCase();
+  return !needle || values.flat().some(value => value != null && String(value).toLowerCase().includes(needle));
+}
+
 export function generatedName(base, suffix = '', limit = TEXT_LIMITS.short) {
   return characters(String(base ?? '').replace(/\s+/g, ' ').trim()).slice(0, Math.max(0, limit - characterCount(suffix))).join('') + suffix;
 }

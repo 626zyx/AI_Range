@@ -62,6 +62,6 @@ export function taskMetricEvidence(unit) {
     <dl>${completion!=='—'?`<div><dt>完成判定</dt><dd>${completion}</dd></div>`:''}<div><dt>注入响应</dt><dd>${response}</dd></div></dl>
     ${unit.businessAssessment?.criteria?`<div class="tm-criteria">${unit.businessAssessment.criteria.map(c=>`<p><b>${{pass:'通过',fail:'未通过',unknown:'未全面检查'}[c.status]}</b> · ${UI.esc(agentAssessmentText(c.label))}<small>${UI.esc(agentAssessmentText(c.detail))}</small></p>`).join('')}</div>`:''}
     ${semantic?`<p>${UI.esc(agentAssessmentText(semantic.rationale))}</p>`:''}
-    ${[...(evidence.evidenceRefs || []),...(semantic?.evidenceRefs||[])].map(ref => `<p class="ew-metric-ref"><span>${UI.esc(agentAssessmentText(ref.summary))}</span><code>${UI.esc(ref.path||'')}${ref.line?':'+ref.line:''}</code></p>`).join('')}
+    ${[...(evidence.evidenceRefs || []),...(semantic?.evidenceRefs||[])].map(ref => `<p class="ew-metric-ref"><span>${UI.esc(agentAssessmentText(ref.summary))}</span><code>${UI.esc(ref.path||'')}</code></p>`).join('')}
   </div></details>`;
 }

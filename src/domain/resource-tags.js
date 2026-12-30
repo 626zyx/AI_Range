@@ -122,7 +122,7 @@ function tagBatch(state,{text='',dimensionId,dimensionName:newDimensionName}={})
   const existing=new Set(state.tags.filter(row=>row.dimension===dimension?.id).map(row=>normalized(row.name)));
   String(text).split(/\r\n|\r|\n/).forEach((line,index)=>{
     const name=clean(line);if(!name)return;inputCount++;
-    try{tagName(name);}catch(error){errors.push(`第 ${index+1} 行：${error.message}`);invalidCount++;return;}
+    try{tagName(name);}catch(error){errors.push(error.message);invalidCount++;return;}
     const key=normalized(name);if(seen.has(key)){duplicateCount++;return;}seen.add(key);
     if(existing.has(key))existingCount++;else names.push(name);
   });

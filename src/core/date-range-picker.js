@@ -66,11 +66,11 @@ export function openDateRangePicker({ start = '', end = '', onApply, now = new D
     const error = validateDateRange(selectedStart, selectedEnd, bounds);
     const year = Math.floor(month / 12), selectedMonth = month % 12;
     const years = Array.from({ length: Math.floor(lastMonth / 12) - Math.floor(firstMonth / 12) + 1 }, (_, index) => Math.floor(firstMonth / 12) + index);
-    host.innerHTML = `<p class="dr-availability">可选范围：${bounds.min}（平台创建）至 ${bounds.max}（今天）</p>
+    host.innerHTML = `<p class="dr-availability">可选范围：${bounds.min}（平台启用日）至 ${bounds.max}（今天）</p>
       <div class="dr-inputs"><label>开始日期<input type="date" data-range-input="start" aria-label="开始日期" min="${bounds.min}" max="${bounds.max}" value="${selectedStart}"></label><span>至</span><label>结束日期<input type="date" data-range-input="end" aria-label="结束日期" min="${selectedStart || bounds.min}" max="${bounds.max}" value="${selectedEnd}"></label></div>
       <div class="dr-navigation"><button type="button" data-month-step="-1" aria-label="上一月" ${month <= firstMonth ? 'disabled' : ''}>‹</button><div><select data-year aria-label="选择年份">${years.map(value => `<option value="${value}" ${year === value ? 'selected' : ''}>${value}年</option>`).join('')}</select><select data-month aria-label="选择月份">${Array.from({ length: 12 }, (_, index) => `<option value="${index}" ${selectedMonth === index ? 'selected' : ''} ${year * 12 + index < firstMonth || year * 12 + index > maxMonth ? 'disabled' : ''}>${index + 1}月</option>`).join('')}</select></div><button type="button" data-month-step="1" aria-label="下一月" ${month >= maxMonth ? 'disabled' : ''}>›</button></div>
       <div class="dr-calendars">${calendar(month)}</div>
-      <div class="dr-shortcuts"><button type="button" class="link-btn" data-full-range>平台创建至今</button><button type="button" class="link-btn" data-today>今天</button><span>按北京时间统计，包含开始和结束日期</span></div>
+      <div class="dr-shortcuts"><button type="button" class="link-btn" data-full-range>平台启用至今</button><button type="button" class="link-btn" data-today>今天</button><span>按北京时间统计，包含开始和结束日期</span></div>
       <p class="dr-status" role="status" aria-live="polite">${error || `${selectedStart} 至 ${selectedEnd} · 共 ${Math.round((dayStart(selectedEnd) - dayStart(selectedStart)) / DAY_MS) + 1} 天`}</p>
       <div class="dr-footer"><button type="button" class="btn" data-cancel>取消</button><button type="button" class="btn primary" data-apply ${error ? 'disabled' : ''}>应用</button></div>`;
     host.querySelectorAll('[data-date]').forEach(button => button.addEventListener('click', () => {

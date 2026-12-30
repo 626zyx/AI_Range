@@ -1,3 +1,4 @@
+import { matchesKeyword } from '../domain/input-rules.js';
 /* 策略中心底层：攻击方法 / 攻击题库（列表 + 详情 + 新建题库） */
 import * as UI from '../core/ui.js';
 import * as router from '../core/router.js';
@@ -103,7 +104,7 @@ export function methodsPage({ embedded = false } = {}) {
   if (mView.family !== 'all') rows = rows.filter((m) => m.family === mView.family);
   if (mView.q.trim()) {
     const q = mView.q.trim().toLowerCase();
-    rows = rows.filter((m) => m.name.toLowerCase().includes(q));
+    rows = rows.filter((m) => matchesKeyword(q, m.name));
   }
   const flt = UI.filters({
     search: { label: '搜索', id: 'md-q', value: mView.q, placeholder: '搜索方法名称', oninput: 'App.mdSearch(this.value)' },
@@ -198,7 +199,7 @@ export function banksPage({ embedded = false } = {}) {
   let rows = [...store.banks.filter(b => !b.authoringId), ...authoringListRows('model')];
   if (bView.q.trim()) {
     const q = bView.q.trim().toLowerCase();
-    rows = rows.filter((b) => b.name.toLowerCase().includes(q));
+    rows = rows.filter((b) => matchesKeyword(q, b.name));
   }
   const flt = UI.filters({
     search: { label: '搜索', id: 'bk-q', value: bView.q, placeholder: '搜索题库名称', oninput: 'App.bkSearch(this.value)' },
@@ -248,7 +249,7 @@ function bankBody(b) {
   if (dView.scene !== 'all') items = items.filter((i) => i.scene === dView.scene);
   if (dView.q.trim()) {
     const q = dView.q.trim().toLowerCase();
-    items = items.filter((i) => (i.questionId + i.displayNumber + i.prompt).toLowerCase().includes(q));
+    items = items.filter((i) => matchesKeyword(q, i.prompt));
   }
   const pages = Math.max(1, Math.ceil(items.length / PAGE));
   dView.page = Math.min(dView.page, pages);

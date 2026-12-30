@@ -15,3 +15,6 @@
 .ap-filters>label>span{flex:none;white-space:nowrap}
 .ap-filters input{min-width:0;flex:1}.ap-filters select{width:140px}
 @media(max-width:1050px){.ap-filters>.ap-search{flex-basis:210px}.ap-filters select{width:110px}}
+
+/* Keep the asset type visible without squeezing the source address. */
+.ap-table{min-width:1200px}.ap-table th:nth-child(2){width:160px}.ap-table th:nth-child(3){width:190px}.ap-table th:nth-child(4){width:100px}.ap-table th:nth-child(5){width:80px}.ap-table th:nth-child(6){width:90px}.ap-table th:nth-child(7){width:100px}.ap-table th:nth-child(8){width:auto}.ap-table th:nth-child(9){width:100px}

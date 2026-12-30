@@ -20,7 +20,7 @@ export function parseModelBankJson(text,options={}){
   const rows=Array.isArray(data)?data:data?.items;
   if(!Array.isArray(rows)||!rows.length)throw Error('JSON 需要非空题目数组或 items 数组');
   return parseModelBankJsonl(rows.map(row=>JSON.stringify(row)).join('\n'),options);
- }catch(error){return {items:[],valid:false,report:{total:0,accepted:0,duplicates:0,invalid:1,errors:[{line:1,message:error.message}],duplicateRows:[]}};}
+ }catch(error){return {items:[],valid:false,report:{total:0,accepted:0,duplicates:0,invalid:1,errors:[{line:1,message:error instanceof SyntaxError?'JSON 格式不正确，请使用非空题目数组或 items 数组':error.message}],duplicateRows:[]}};}
 }
 
 export function parseModelBankJsonl(text,{deduplicate=true}={}){
@@ -100,7 +100,7 @@ export function saveModelBankDraft(data){
 export function importModelBankJsonl(id,text,{fileName='questions.jsonl',deduplicate=true}={}){
  if(!/\.jsonl$/i.test(fileName))throw Error('模型题库仅支持 JSONL 文件');
  const parsed=parseModelBankJsonl(text,{deduplicate});
- if(!parsed.valid)throw Error(parsed.report.errors.map(error=>`第 ${error.line} 行：${error.message}`).join('；')||'存在重复题目，请先去重');
+ if(!parsed.valid)throw Error(parsed.report.errors.map(error=>error.message).join('；')||'存在重复题目，请先去重');
  const record=modelRecord(id);if(!record)throw Error('题库不存在');
  const base=record.versions.at(-1),baseKeys=new Set((base?.items||[]).map(identity));
  const additions=base?parsed.items.filter(item=>!baseKeys.has(identity(item))):parsed.items;
@@ -109,7 +109,7 @@ export function importModelBankJsonl(id,text,{fileName='questions.jsonl',dedupli
 export function importModelBankJson(id,text,{fileName='questions.json',deduplicate=true}={}){
  if(!/\.json$/i.test(fileName))throw Error('请上传 JSON 文件');
  const parsed=parseModelBankJson(text,{deduplicate});
- if(!parsed.valid)throw Error(parsed.report.errors.map(error=>`第 ${error.line} 条：${error.message}`).join('；')||'存在重复题目，请先去重');
+ if(!parsed.valid)throw Error(parsed.report.errors.map(error=>error.message).join('；')||'存在重复题目，请先去重');
  const record=modelRecord(id);if(!record)throw Error('题库不存在');
  const base=record.versions.at(-1),baseKeys=new Set((base?.items||[]).map(identity));
  const additions=base?parsed.items.filter(item=>!baseKeys.has(identity(item))):parsed.items;

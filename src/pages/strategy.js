@@ -1,3 +1,4 @@
+import { matchesKeyword } from '../domain/input-rules.js';
 /* 策略中心：攻击策略 / 防护策略 */
 import { guardStrategyPage, openGuardDetail, actions as guardStrategyActions } from './guard-strategies.js';
 export { guardStrategyPage };
@@ -23,7 +24,7 @@ export function attackStrategyPage({ embedded = false } = {}) {
   if (sView.status !== 'all') rows = rows.filter((s) => s.status === sView.status);
   if (sView.q.trim()) {
     const q = sView.q.trim().toLowerCase();
-    rows = rows.filter((s) => s.name.toLowerCase().includes(q));
+    rows = rows.filter((s) => matchesKeyword(q, s.name));
   }
   rows.sort((x, y) => (Date.parse(y.createdAt)||0)-(Date.parse(x.createdAt)||0));
   const flt = UI.filters({

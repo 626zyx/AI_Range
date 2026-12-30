@@ -1,3 +1,4 @@
+import { matchesKeyword } from '../domain/input-rules.js';
 import { readStructuredFile, STRUCTURED_FILE_LIMIT } from '../domain/file-limits.js';
 import * as UI from '../core/ui.js';
 import { renderSelectionFooter } from '../core/selection-summary.js';
@@ -19,7 +20,7 @@ function tagRows(){
   const allDimensions=Tags.listTagDimensions();if(view.dimension!=='all'&&!allDimensions.some(row=>row.id===view.dimension))view.dimension='all';
   const all=allDimensions.flatMap(dimension=>Tags.listTags(dimension.id)),live=new Set(all.map(row=>row.id));for(const id of view.selected)if(!live.has(id))view.selected.delete(id);
   const query=view.query.trim().toLowerCase();
-  const matched=all.filter(tag=>(view.dimension==='all'||tag.dimension===view.dimension)&&(!query||tag.name.toLowerCase().includes(query))).sort((left,right)=>(Date.parse(right.createdAt)||0)-(Date.parse(left.createdAt)||0));
+  const matched=all.filter(tag=>(view.dimension==='all'||tag.dimension===view.dimension)&&(matchesKeyword(query, tag.name))).sort((left,right)=>(Date.parse(right.createdAt)||0)-(Date.parse(left.createdAt)||0));
   return {allDimensions,rows:matched};
 }
 
@@ -53,7 +54,6 @@ function renderImportEditor(){
   const selectedFileInput=document.getElementById('tm-import-file');
   const preview=current.preview;
   const table=preview?'<div class="tm-import-preview">'+UI.table([
-    {title:'行号',width:'55px',render:row=>row.rowNumber},
     {title:'维度',render:row=>e(row.dimensionName||'—')},
     {title:'标签名称',render:row=>e(row.name||'—')},
     {title:'导入结果',render:row=>'<span class="'+(row.status==='invalid'?'tm-error':'')+'">'+e(row.message)+'</span>'},
@@ -123,11 +123,11 @@ function renderResourceEditor(){
   if(current.pickerOpen){
     const active=allDimensions.find(row=>row.id===current.activeDimension),dimension=active.id,enabled=current.apply[dimension],query=current.query[dimension].trim().toLowerCase();
     const tabs=allDimensions.map(row=>'<button type="button" role="tab" id="tm-dimension-tab-'+e(row.id)+'" aria-selected="'+(row.id===dimension)+'" aria-controls="tm-resource-values" class="tm-resource-dimension '+(row.id===dimension?'active':'')+'" onclick="'+call('tmResourceDimension',row.id)+'"><span>'+e(row.name)+(required(row.id)?'<em aria-label="必选"> *</em>':'')+'</span><small>'+e(current.multiple&&!current.apply[row.id]?'保留':current.selected[row.id].size?'已选 '+current.selected[row.id].size:'未选择')+'</small></button>').join('');
-    const tags=catalog.get(dimension).filter(tag=>!query||tag.name.toLowerCase().includes(query));
+    const tags=catalog.get(dimension).filter(tag=>matchesKeyword(query, tag.name));
     const heading=current.multiple?'<label class="tm-apply"><input id="tm-apply-'+e(dimension)+'" type="checkbox" '+(enabled?'checked':'')+' onchange="'+e('App.tmApplyDimension('+JSON.stringify(dimension)+',this.checked)')+'">替换'+e(active.name)+'</label>':'<strong>'+e(active.name)+(required(dimension)?' <span class="tm-required">*</span>':'')+'</strong>';
     const options=tags.length?tags.map(tag=>'<label class="tm-option '+(!enabled?'disabled':'')+'"><input id="tm-resource-tag-'+e(tag.id)+'" type="checkbox" '+(current.selected[dimension].has(tag.id)?'checked ':'')+(!enabled?'disabled ':'')+'onchange="'+e('App.tmSelectTag('+JSON.stringify(dimension)+','+JSON.stringify(tag.id)+',this.checked)')+'"><span>'+e(tag.name)+'</span></label>').join(''):'<p class="tm-empty">暂无匹配标签，可在标签管理中添加。</p>';
     const note=!enabled?'未勾选替换，保留每个资源原有标签。':current.multiple?'将用本维度的所选标签替换全部 '+current.resources.length+' 个'+label+'的对应标签。':required(dimension)?'请至少选择一个标签。':'可选择多个标签，也可留空。';
-    picker='<div id="tm-resource-picker" class="tm-resource-picker" onkeydown="App.tmResourcePickerKey(event)"><div class="tm-resource-columns"><nav class="tm-resource-dimensions" role="tablist" aria-orientation="vertical" aria-label="标签维度">'+tabs+'</nav><section id="tm-resource-values" class="tm-resource-values" role="tabpanel" aria-labelledby="tm-dimension-tab-'+e(dimension)+'" data-tag-dimension="'+e(dimension)+'"><div class="tm-dimension-head">'+heading+UI.linkBtn('清空',{disabled:!enabled,onclick:call('tmClearDimension',dimension)})+'</div><input data-text-rule="search" id="tm-resource-query-'+e(dimension)+'" type="search" aria-label="搜索'+e(active.name)+'标签" placeholder="搜索标签" value="'+e(current.query[dimension])+'" oninput="'+e('App.tmTagQuery('+JSON.stringify(dimension)+',this.value.trim())')+'"><div class="tm-options">'+options+'</div><p class="tm-selection-note">'+note+'</p></section></div><div class="tm-resource-picker-footer"><span>可切换维度继续多选</span>'+UI.linkBtn('取消选择',{onclick:'App.tmCancelResourcePicker()'})+UI.btn('确认选择',{kind:'primary',onclick:'App.tmConfirmResourcePicker()'})+'</div></div>';
+    picker='<div id="tm-resource-picker" class="tm-resource-picker" onkeydown="App.tmResourcePickerKey(event)"><div class="tm-resource-columns"><nav class="tm-resource-dimensions" role="tablist" aria-orientation="vertical" aria-label="标签维度">'+tabs+'</nav><section id="tm-resource-values" class="tm-resource-values" role="tabpanel" aria-labelledby="tm-dimension-tab-'+e(dimension)+'" data-tag-dimension="'+e(dimension)+'"><div class="tm-dimension-head">'+heading+UI.linkBtn('清空',{disabled:!enabled,onclick:call('tmClearDimension',dimension)})+'</div><input data-text-rule="search" id="tm-resource-query-'+e(dimension)+'" type="search" aria-label="搜索'+e(active.name)+'标签" placeholder="搜索标签名称" value="'+e(current.query[dimension])+'" oninput="'+e('App.tmTagQuery('+JSON.stringify(dimension)+',this.value.trim())')+'"><div class="tm-options">'+options+'</div><p class="tm-selection-note">'+note+'</p></section></div><div class="tm-resource-picker-footer"><span>可切换维度继续多选</span>'+UI.linkBtn('取消选择',{onclick:'App.tmCancelResourcePicker()'})+UI.btn('确认选择',{kind:'primary',onclick:'App.tmConfirmResourcePicker()'})+'</div></div>';
   }
   UI.drawer(current.multiple?'批量修改标签':'修改标签','<div class="tm-resource-editor">'+summary+'<div class="tm-resource-selector"><label>标签</label>'+trigger+picker+'<p class="tm-help">'+(current.kind==='environment'?'草稿可暂不选择标签；发布时业务类型与风险场景各至少选择一个。':'业务类型与风险场景必选，其他维度可选。')+'</p><div class="tm-resource-summary" aria-label="已选标签">'+summaries+'</div></div><p id="tm-resource-error" class="tm-error" role="alert">'+e(current.error)+'</p></div>',UI.btn('取消',{onclick:'App.tmCloseResourceEditor()'})+UI.btn('保存标签',{kind:'primary',disabled:current.pickerOpen||!allDimensions.some(dimension=>current.apply[dimension.id]),onclick:'App.tmSaveResourceTags()'}));
 }

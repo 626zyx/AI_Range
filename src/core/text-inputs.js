@@ -21,7 +21,7 @@ export function mountTextInputs(doc = document) {
     const values = batch ? input.value.split(/\r\n?|\n/) : [input.value];
     const error = values.map((value, i) => {
       const message = textError(value, description ? 'description' : 'short', search ? '搜索关键字' : '名称', { required: false });
-      return message && (batch ? `第 ${i + 1} 行：${message}` : message);
+      return message;
     }).find(Boolean) || '';
     input.setCustomValidity(error);
     if (description && !input.required && input.dataset.textRequired !== 'true') {

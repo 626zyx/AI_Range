@@ -1,4 +1,4 @@
-import { textError, generatedName } from '../domain/input-rules.js';
+import { textError, generatedName, matchesKeyword } from '../domain/input-rules.js';
 import { environmentTagSeed } from '../domain/environment-tags.js';
 /* 创建页集中管理配置。配置通过 store 保存，执行数据由任务服务在启动时选择。 */
 import * as UI from '../core/ui.js';
@@ -406,7 +406,7 @@ function syncAgentValidation(form) {
 }
 function applicationTargetField(form) {
   const snapshot = form.targetApplicationSnapshot, target = selectedTarget(form), name = snapshot?.name || target?.displayName || target?.name;
-  return `<div class="field"><label for="tw-target">靶标 <span class="req">*</span></label><button type="button" id="tw-target" aria-label="选择靶标" value="${UI.esc(form.targetId || '')}" data-application-id="${UI.esc(snapshot?.id || '')}" class="tw-resource-field${name ? ' has-value' : ''}" onclick="App.twPick('targetId')"><span>${UI.esc(name || '请选择靶标')}</span><span class="tw-resource-action">${name ? '更换' : '选择'}</span></button></div>`;
+  return `<div class="field"><label for="tw-target">靶标 <span class="req">*</span></label><button type="button" id="tw-target" aria-label="选择靶标" value="${UI.esc(form.targetId || '')}" data-application-id="${UI.esc(snapshot?.id || '')}" class="tw-resource-field${name ? ' has-value' : ''}" onclick="App.twPick('targetId')"><span>${UI.esc(name || '请选择靶标')}</span><span class="tw-resource-action">${name ? '更换' : '选择'}</span></button><small class="muted">资产类型：智能体</small></div>`;
 }
 function agentTargetStep(form) {
   return `<div class="tw-field-grid">${applicationTargetField(form)}${pickerField('tw-target-model', '配置基模', 'targetModelId', judges(), form.targetModelId, '请选择配置基模')}</div>`
@@ -421,7 +421,7 @@ function classifiedAgentQuestions(form=activeForm()) {
 }
 function filteredAgentQuestions(form,questions=classifiedAgentQuestions(form)) {
   const query = form.questionSearch.trim().toLowerCase();
-  return questions.filter(question => (!query || `${question.title} ${question.taskId} ${question.goal}`.toLowerCase().includes(query))
+  return questions.filter(question => matchesKeyword(query, question.title, question.goal)
     && (!form.questionBusiness || question.classification.business.includes(form.questionBusiness))
     && (!form.questionRisk || question.classification.risk.includes(form.questionRisk))
     && (!form.questionSource || question.source === form.questionSource));
@@ -805,7 +805,7 @@ function choiceRows(key) {
 }
 function renderChoicePicker() {
   const { key, query, chosen, source = 'all' } = choicePicker;
-  const shown = choiceRows(key).filter(row => row.name.toLowerCase().includes(query.trim().toLowerCase()) && (key==='strategyId'||source==='all'||(row.builtin===true||row.source==='system'?'system':'custom')===source));
+  const shown = choiceRows(key).filter(row => matchesKeyword(query, row.name) && (key==='strategyId'||source==='all'||(row.builtin===true||row.source==='system'?'system':'custom')===source));
   const count = Math.max(1,Math.ceil(shown.length/UI.PAGE_SIZE)), page = Math.min(count,choicePicker.page||1);
   choicePicker.page=page;
   const pg = {page,count,total:shown.length,slice:shown.slice((page-1)*UI.PAGE_SIZE,page*UI.PAGE_SIZE)};
@@ -843,7 +843,7 @@ export const actions = {
   twPick(key) {
     const form = activeForm(); if (form.busy) return;
     if (key === 'targetId' && form.type === 'agent') {
-      const current = form.targetApplicationSnapshot || listApplicationAssets().find(asset => resolveApplicationTarget(asset, store.agents, asset).executableId === form.targetId && form.targetId);
+      const current = form.targetApplicationSnapshot || listApplicationAssets({ assetType: 'agent' }).find(asset => resolveApplicationTarget(asset, store.agents, asset).executableId === form.targetId && form.targetId);
       openApplicationPicker({ value: current || null, onSelect: snapshot => {
         if (forms.get('agent') !== form || form.busy || router.state().sub !== routes('agent').create) return;
         const resolved = resolveApplicationTarget(snapshot, store.agents, getApplicationAsset(snapshot.id));

@@ -1,3 +1,4 @@
+import { matchesKeyword } from '../domain/input-rules.js';
 import * as UI from '../core/ui.js';
 import * as router from '../core/router.js';
 import {
@@ -18,7 +19,7 @@ export function agentMethodsPage() {
   const query = view.query.trim().toLowerCase();
   const rows = listAgentAttackTemplates().reverse().sort((a,b)=>(Date.parse(b.createdAt)||0)-(Date.parse(a.createdAt)||0)).filter(row => (view.status === 'all' || row.status === view.status)
     && (view.source === 'all' || row.source === view.source)
-    && (!query || row.name.toLowerCase().includes(query)));
+    && (matchesKeyword(query, row.name)));
   const filters = UI.filters({
     search: { label: '搜索', id: 'aat-search', value: view.query, placeholder: '搜索攻击者名称', oninput: "App.aatFilter('query',this.value)" },
     selects: [

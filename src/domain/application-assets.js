@@ -1,3 +1,4 @@
+import { matchesKeyword } from './input-rules.js';
 import { assertStructuredText } from './file-limits.js';
 import { shortText, longText, textError, generatedName, copyName, characterCount, searchText } from './input-rules.js';
 import { listAssets, listAssetVersions, getPlatformConnection } from './asset-intake.js';
@@ -9,6 +10,11 @@ registerApplicationTargetDirectory(id => getApplicationAsset(id));
 // and existing task snapshots remain in their original stores.
 export const APPLICATION_STORAGE_KEY = 'ai-range.application-assets.v1';
 export const APPLICATION_STATUSES = ['未发布', '已发布', '已下架', '已停用'];
+export const APPLICATION_ASSET_TYPES = Object.freeze([
+  { value: 'agent', label: '智能体' },
+  { value: 'software_artifact', label: '软件制品' },
+  { value: 'other', label: '其他制品' },
+]);
 export const APPLICATION_ADDRESS_TYPES = [
   { value: 'git', label: '代码仓库' }, { value: 'image', label: '容器镜像' },
   { value: 'package', label: '文件包' }, { value: 'object', label: '对象存储' },
@@ -19,7 +25,7 @@ const clean = value => String(value ?? '').trim();
 const now = () => new Date().toISOString();
 const encode = value => encodeURIComponent(value).replaceAll("'", '%27');
 const identity = (source, id) => `${source ? 'platform:' + encode(source) : 'manual'}:${encode(id)}`;
-const metadataFields = ['assetId', 'name', 'enterpriseVersion', 'sourceStatus', 'addressType', 'address', 'sourceUpdatedAt', 'sourceName'];
+const metadataFields = ['assetId', 'name', 'assetType', 'enterpriseVersion', 'sourceStatus', 'addressType', 'address', 'sourceUpdatedAt', 'sourceName'];
 let fallbackState;
 let sourceLookup = null;
 export function registerApplicationSourceLookup(lookup) { sourceLookup = lookup; }
@@ -27,6 +33,13 @@ export function applicationIntakeMethod(asset) {
   return asset?.intakeMethod === 'api' || asset?.platformConnectionId || String(asset?.id || '').startsWith('api:') ? 'api' : 'manual';
 }
 
+const assetTypeValue = value => {
+  const text = clean(value);
+  return APPLICATION_ASSET_TYPES.find(type => type.value === text.toLowerCase() || type.label === text)?.value || text;
+};
+export function applicationAssetTypeLabel(value) {
+  return APPLICATION_ASSET_TYPES.find(type => type.value === assetTypeValue(value))?.label || '—';
+}
 const addressTypeValue = value => {
   const text = clean(value);
   return APPLICATION_ADDRESS_TYPES.find(type => type.value === text.toLowerCase() || type.label === text)?.value || text;
@@ -48,13 +61,20 @@ function inferAddressType(address) {
   if (!text.includes('://') && /^(?:[a-z0-9.-]+(?::\d+)?\/)?[a-z0-9._-]+(?:\/[a-z0-9._-]+)+(?:[\:][a-zA-Z0-9_.-]+|@sha256:[a-f0-9]{64})$/.test(text)) return 'image';
   return 'other';
 }
-function migrateRecord(record, source = record.platformConnectionId) {
+function migrateRecord(record, source = record.platformConnectionId, legacyTypes = new Map()) {
   const candidate = addressTypeValue(record.addressType);
   const addressType = APPLICATION_ADDRESS_TYPES.some(type => type.value === candidate) ? candidate : candidate ? 'other' : inferAddressType(record.address);
-  return { ...record, addressType, ...(!source ? { sourceName: applicationIntakeMethod(record)==='api'?'API 接入':'手动上传' } : {}) };
+  const declaredType = assetTypeValue(record.assetType);
+  const assetType = APPLICATION_ASSET_TYPES.some(type => type.value === declaredType) ? declaredType : legacyTypes.get(record.id) || 'other';
+  return { ...record, assetType, addressType, ...(!source ? { sourceName: applicationIntakeMethod(record)==='api'?'API 接入':'手动上传' } : {}) };
 }
 function migratedState(saved, readOnly = false) {
-  const assets = saved.assets.map(asset => ({ ...migrateRecord(asset), versions: (asset.versions || []).map(version => migrateRecord(version, asset.platformConnectionId)) }));
+  // A known legacy Agent identity is evidence of its type; an address alone is not.
+  const legacyTypes = new Map(listAssets().filter(asset => asset.kind === 'agent').map(asset => {
+    const source = clean(asset.platformConnectionId);
+    return [identity(source, source ? clean(asset.sourceRecordId || asset.id) : asset.id), 'agent'];
+  }));
+  const assets = saved.assets.map(asset => ({ ...migrateRecord(asset, asset.platformConnectionId, legacyTypes), versions: (asset.versions || []).map(version => migrateRecord(version, asset.platformConnectionId, legacyTypes)) }));
   const migrated = { ...saved, assets };
   if (!readOnly && JSON.stringify(migrated) !== JSON.stringify(saved)) persist(migrated);
   return migrated;
@@ -83,7 +103,7 @@ function legacyDirectory() {
     const connection = source ? getPlatformConnection(source) : null;
     const versions = listAssetVersions(asset.id).map(version => ({
       id: identity(source, enterpriseId), assetId: enterpriseId,
-      name: version.name, enterpriseVersion: clean(version.enterpriseVersion || version.version),
+      name: version.name, assetType: asset.kind === 'agent' ? 'agent' : 'other', enterpriseVersion: clean(version.enterpriseVersion || version.version),
       sourceStatus: version.sourceStatus || '未发布',
       address: clean(version.address || version.runtimeEndpoint || version.image || version.baseUrl),
       sourceUpdatedAt: version.sourceUpdatedAt || version.updatedAt,
@@ -92,6 +112,16 @@ function legacyDirectory() {
       lastSyncedAt: version.lastSyncedAt || null,
     }));
     return { ...migrateRecord(versions.at(-1)), versions: versions.map(version => migrateRecord(version)) };
+  });
+}
+function exampleDirectory() {
+  const at = now();
+  return [
+    { assetId: 'demo-software-artifact', name: '客户服务软件包（演示）', assetType: 'software_artifact', enterpriseVersion: '1.0.0', sourceStatus: '已发布', addressType: 'package', address: 'https://assets.example.com/customer-service-1.0.0.zip' },
+    { assetId: 'demo-other-artifact', name: '业务配置文件包（演示）', assetType: 'other', enterpriseVersion: '1.0.0', sourceStatus: '未发布', addressType: 'package', address: 'https://assets.example.com/business-config-1.0.0.zip' },
+  ].map(data => {
+    const asset = { ...data, id: identity('', data.assetId), intakeMethod: 'manual', platformConnectionId: '', sourceName: '手动登记', createdAt: at, updatedAt: at, sourceUpdatedAt: at, lastSyncedAt: null };
+    return { ...asset, versions: [snapshot(asset)] };
   });
 }
 function state({ readOnly = false } = {}) {
@@ -109,7 +139,7 @@ function state({ readOnly = false } = {}) {
       return migratedState(saved, readOnly);
     }
   } else if (fallbackState) return migratedState(copy(fallbackState), readOnly);
-  const initial = { schema: 1, assets: legacyDirectory() };
+  const initial = { schema: 1, assets: [...legacyDirectory(), ...exampleDirectory()] };
   if (!readOnly) persist(initial);
   return initial;
 }
@@ -119,6 +149,8 @@ function recordErrors(data) {
   else if (data.assetId.length > 120 || /[\u0000-\u001f\u007f]/.test(data.assetId)) errors.push('资产 ID 最长 120 个字符，不能包含控制字符');
   if (!data.name) errors.push('请填写资产名称');
   else { const error=textError(data.name,'short','资产名称'); if(error)errors.push(error); }
+  if (!data.assetType) errors.push('请选择资产类型');
+  else if (!APPLICATION_ASSET_TYPES.some(type => type.value === data.assetType)) errors.push('资产类型需为智能体、软件制品或其他制品');
   if (!data.enterpriseVersion) errors.push('请填写版本');
   if (!data.sourceStatus) errors.push('请填写发布状态');
   if (!data.addressType) errors.push('请选择地址类型');
@@ -135,6 +167,7 @@ function metadata(raw, previous = {}) {
   return {
     assetId: clean(raw.assetId ?? raw.sourceRecordId ?? raw.id ?? previous.assetId),
     name: clean(raw.name ?? previous.name),
+    assetType: assetTypeValue(raw.assetType ?? previous.assetType),
     enterpriseVersion: clean(raw.enterpriseVersion ?? previous.enterpriseVersion),
     sourceStatus: clean(raw.sourceStatus ?? previous.sourceStatus),
     addressType, address,
@@ -161,14 +194,15 @@ function putAsset(store, data, source, sourceName, at = now(), options = {}) {
   return next;
 }
 
-export function listApplicationAssets({ source = 'all', intakeMethod = 'all', query = '', sourceStatus = 'all', addressType = 'all', readOnly = false } = {}) {
+export function listApplicationAssets({ source = 'all', intakeMethod = 'all', query = '', sourceStatus = 'all', assetType = 'all', addressType = 'all', readOnly = false } = {}) {
   const q = clean(query).toLowerCase();
   return copy(state({readOnly}).assets.map(currentSource).sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||''))).filter(asset =>
     (!source || source === 'all' || (source === 'manual' ? applicationIntakeMethod(asset)==='manual' : asset.platformConnectionId === source)) &&
     (!intakeMethod || intakeMethod === 'all' || applicationIntakeMethod(asset) === intakeMethod) &&
     (!sourceStatus || sourceStatus === 'all' || asset.sourceStatus === sourceStatus) &&
+    (!assetType || assetType === 'all' || asset.assetType === assetTypeValue(assetType)) &&
     (!addressType || addressType === 'all' || asset.addressType === addressTypeValue(addressType)) &&
-    (!q || [asset.name, asset.assetId, asset.address, asset.sourceName].join(' ').toLowerCase().includes(q))
+    matchesKeyword(q, asset.name, asset.assetId)
   ));
 }
 function currentSource(asset) {
@@ -196,7 +230,7 @@ export function saveManualApplication(raw, { id } = {}) {
   if (errors.length) throw Error(errors.join('；'));
   if (!APPLICATION_STATUSES.includes(data.sourceStatus)) throw Error('请选择有效的发布状态');
   const at = now();
-  if (existing && !raw.sourceUpdatedAt && !raw.updatedAt && ['name', 'enterpriseVersion', 'sourceStatus', 'addressType', 'address'].some(field => existing[field] !== data[field])) data.sourceUpdatedAt = at;
+  if (existing && !raw.sourceUpdatedAt && !raw.updatedAt && ['name', 'assetType', 'enterpriseVersion', 'sourceStatus', 'addressType', 'address'].some(field => existing[field] !== data[field])) data.sourceUpdatedAt = at;
   const result = putAsset(store, data, '', '手动上传', at, {existing,intakeMethod:'manual'});
   persist(store);
   return copy(result);
@@ -240,7 +274,7 @@ export function ingestApplicationAssets(records) {
     if(matching.length>1)issues.push('资产 ID 对应多条历史目录记录，存在冲突，请先处理重复记录');
     else if(matching[0]&&applicationIntakeMethod(matching[0])!=='api')issues.push('资产 ID 已由登记资产占用，API 不能覆盖手动登记资产');
     const previous=matching.length===1?matching[0]:null;
-    const same=previous&&['assetId','name','enterpriseVersion','sourceStatus','addressType','address'].every(key=>previous[key]===data[key]);
+    const same=previous&&['assetId','name','assetType','enterpriseVersion','sourceStatus','addressType','address'].every(key=>previous[key]===data[key]);
     if(issues.length){errors.push({row:index+1,errors:issues});return;}
     if(same){imported.push(copy(previous));return;}
     imported.push(putAsset(store,data,previous?.platformConnectionId||'',previous?.sourceName||'API 接入',at,{existing:previous,id:'api:'+encode(data.assetId),intakeMethod:'api',platformTimestampOnly:true}));
@@ -250,11 +284,13 @@ export function ingestApplicationAssets(records) {
   return copy({imported,errors});
 }
 
-const CSV_FIELDS = ['assetId', 'name', 'enterpriseVersion', 'sourceStatus', 'address', 'addressType', 'updatedAt'];
-const CSV_ALIASES = { '资产ID': 'assetId', '资产 ID': 'assetId', '资产名称': 'name', '版本': 'enterpriseVersion', '版本信息': 'enterpriseVersion', '企业版本': 'enterpriseVersion', '发布状态': 'sourceStatus', '企业发布状态': 'sourceStatus', '资产地址': 'address', '地址类型': 'addressType', '更新时间': 'updatedAt' };
-export const APPLICATION_CSV_TEMPLATE = '\uFEFF资产 ID,资产名称,版本,发布状态,地址类型,资产地址\r\n' +
-  'business-agent-1,业务智能体1镜像,1.0.0,已发布,容器镜像,registry.example.com/business/agent:1.0.0\r\n' +
-  'business-service-2,业务应用2代码包,2.0.0,未发布,文件包,https://assets.example.com/business-service-2.zip\r\n';
+const CSV_FIELDS = ['assetId', 'name', 'assetType', 'enterpriseVersion', 'sourceStatus', 'address', 'addressType', 'updatedAt'];
+const CSV_REQUIRED_FIELDS = ['assetId', 'name', 'assetType', 'enterpriseVersion', 'sourceStatus', 'address', 'addressType'];
+const CSV_ALIASES = { '资产ID': 'assetId', '资产 ID': 'assetId', '资产名称': 'name', '资产类型': 'assetType', '版本': 'enterpriseVersion', '版本信息': 'enterpriseVersion', '企业版本': 'enterpriseVersion', '发布状态': 'sourceStatus', '企业发布状态': 'sourceStatus', '资产地址': 'address', '地址类型': 'addressType', '更新时间': 'updatedAt' };
+export const APPLICATION_CSV_TEMPLATE = '\uFEFF资产 ID,资产名称,资产类型,版本,发布状态,地址类型,资产地址\r\n' +
+  'business-agent-1,业务智能体1镜像,智能体,1.0.0,已发布,容器镜像,registry.example.com/business/agent:1.0.0\r\n' +
+  'business-service-2,业务应用2软件包,软件制品,2.0.0,未发布,文件包,https://assets.example.com/business-service-2.zip\r\n' +
+  'business-config-3,业务配置文件包,其他制品,1.0.0,未发布,文件包,https://assets.example.com/business-config-3.zip\r\n';
 function parseCsv(text) {
   const source = String(text ?? '').replace(/^\uFEFF/, '');
   if (!source.trim()) throw Error('请上传 CSV 文件');
@@ -280,7 +316,7 @@ function parseCsv(text) {
   const headers = rows.shift().map(value => CSV_ALIASES[clean(value)] || clean(value));
   if (new Set(headers).size !== headers.length) throw Error('CSV 表头重复');
   if (headers.some(header => !CSV_FIELDS.includes(header))) throw Error('CSV 包含不支持的字段，请使用资产 CSV 模板');
-  if (CSV_FIELDS.slice(0, 5).some(header => !headers.includes(header))) throw Error('CSV 缺少资产 ID、名称、版本、发布状态或地址字段');
+  if (CSV_REQUIRED_FIELDS.some(header => !headers.includes(header))) throw Error('CSV 缺少必填字段，请使用包含资产类型的七列资产 CSV 模板');
   if (rows.length > 1000) throw Error('单次请上传 1—1000 项资产');
   return rows.map((cells, index) => ({ row: index + 1, raw: Object.fromEntries(headers.map((header, column) => [header, cells[column] || ''])), malformed: cells.length !== headers.length }));
 }

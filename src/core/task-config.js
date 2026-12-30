@@ -1,6 +1,7 @@
 /* 任务信息共用组件：摘要保持精简，详情复用全站右侧抽屉。
  * 每次打开重新读取任务，配置优先使用保存时的快照。 */
 import * as UI from './ui.js';
+import { applicationAssetTypeLabel } from '../domain/application-assets.js';
 import { configuredReview, reviewLabels } from '../domain/question-review.js';
 import * as store from '../domain/store.js';
 import { TASK_STATUS } from '../domain/constants.js';
@@ -54,7 +55,7 @@ function bankScope(config, type) {
 function agentDetailedConfiguration(config) {
   const attack = agentMode(config) !== '基础安全演练';
   return `<section class="tc-config-group tc-config-object"><h4>靶标配置</h4>${fields([
-    ['靶标', config.targetName], ['配置基模', agentBaseModel(config)],
+    ['靶标', config.targetName], ['资产类型', applicationAssetTypeLabel(config.targetApplicationSnapshot?.assetType || 'agent')], ['配置基模', agentBaseModel(config)],
   ])}</section>
     <section class="tc-config-group" data-config-red><h4>演练配置</h4>${fields([['演练方式', agentMode(config)], ['所选环境', bankScope(config, 'agent')]])}
     ${attack ? fields([

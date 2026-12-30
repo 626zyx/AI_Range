@@ -1,5 +1,6 @@
 /* 问题整改、生产回流与风险配置；沿用平台表格、表单和弹窗。 */
 import * as UI from '../core/ui.js';
+import { matchesKeyword } from '../domain/input-rules.js';
 import * as router from '../core/router.js';
 import * as service from '../domain/issue-service.js';
 import { listAssets, getAsset, listAssetVersions } from '../domain/asset-intake.js';
@@ -57,11 +58,11 @@ function findingPrimary(f) {
 
 export function issuesPage() {
   const all = service.listFindings();
-  const rows = all.filter(f => (!issueFilter.query || `${f.title} ${f.assetName} ${f.owner}`.toLowerCase().includes(issueFilter.query.toLowerCase())) && (!issueFilter.status || f.status === issueFilter.status) && (!issueFilter.severity || f.severity === issueFilter.severity) && (!issueFilter.source || f.source === issueFilter.source));
+  const rows = all.filter(f => matchesKeyword(issueFilter.query, f.title, f.description) && (!issueFilter.status || f.status === issueFilter.status) && (!issueFilter.severity || f.severity === issueFilter.severity) && (!issueFilter.source || f.source === issueFilter.source));
   return `<div class="ic-page">${UI.pageHead('问题整改', { actions: action('反馈生产问题', 'App.icFeedback()', 'feedback', true) })}
     <p class="ic-lead">将演练发现和生产反馈转为可分派、可复测的问题。修复后同时验证原问题与正常业务，再完成验收关闭。</p>
     ${counts(all)}
-    ${UI.card('', UI.filters({ search: { id: 'ic-issue-query', label: '搜索', value: issueFilter.query, placeholder: '问题、资产或负责人', oninput: 'App.icFilter("query",this.value)' }, selects: [
+    ${UI.card('', UI.filters({ search: { id: 'ic-issue-query', label: '搜索', value: issueFilter.query, placeholder: '搜索问题名称或描述', oninput: 'App.icFilter("query",this.value)' }, selects: [
       { id: 'ic-status', label: '状态', value: issueFilter.status, onchange: 'App.icFilter("status",this.value)', options: [['', '全部状态'], ...Object.entries(service.FINDING_STATUS).map(([k, v]) => [k, v.label])] },
       { id: 'ic-severity', label: '严重程度', value: issueFilter.severity, onchange: 'App.icFilter("severity",this.value)', options: [['', '全部'], ...Object.entries(service.SEVERITIES).map(([k, v]) => [k, v.label])] },
       { id: 'ic-source', label: '来源', value: issueFilter.source, onchange: 'App.icFilter("source",this.value)', options: [['', '全部'], ['validation', '安全验证'], ['production', '生产反馈']] },
@@ -110,11 +111,11 @@ export function issueDetailPage(cur) {
 
 export function feedbackPage() {
   const all = service.listFeedback();
-  const rows = all.filter(f => (!feedbackFilter.query || `${f.title} ${f.assetName} ${f.contact}`.toLowerCase().includes(feedbackFilter.query.toLowerCase())) && (!feedbackFilter.status || f.status === feedbackFilter.status));
+  const rows = all.filter(f => matchesKeyword(feedbackFilter.query, f.title, f.purpose, f.input, f.actual, f.expected, f.impact) && (!feedbackFilter.status || f.status === feedbackFilter.status));
   return `<div class="ic-page">${UI.pageHead('生产反馈', { actions: action('提交反馈', 'App.icFeedback()', 'feedback', true) })}
     <p class="ic-lead">上传线上新问题或业务验收反馈，补齐复现条件，再转成问题和可重复使用的回归用例。</p>
     <div class="ic-steps"><span>1 提交实际表现</span><span>2 确认预期与边界</span><span>3 加入回归题库</span><span>4 复测并验收</span></div>
-    ${UI.card('', UI.filters({ search: { id: 'ic-feedback-query', label: '搜索', value: feedbackFilter.query, placeholder: '反馈、资产或提交人', oninput: 'App.icFeedbackFilter("query",this.value)' }, selects: [{ id: 'ic-feedback-status', label: '状态', value: feedbackFilter.status, onchange: 'App.icFeedbackFilter("status",this.value)', options: [['', '全部状态'], ...Object.entries(service.FEEDBACK_STATUS).map(([k, v]) => [k, v.label])] }], right: permissionNote() }) + UI.pagedTable('ic-feedback', [
+    ${UI.card('', UI.filters({ search: { id: 'ic-feedback-query', label: '搜索', value: feedbackFilter.query, placeholder: '搜索反馈名称或内容', oninput: 'App.icFeedbackFilter("query",this.value)' }, selects: [{ id: 'ic-feedback-status', label: '状态', value: feedbackFilter.status, onchange: 'App.icFeedbackFilter("status",this.value)', options: [['', '全部状态'], ...Object.entries(service.FEEDBACK_STATUS).map(([k, v]) => [k, v.label])] }], right: permissionNote() }) + UI.pagedTable('ic-feedback', [
       { title: '反馈', render: f => `<div>${UI.linkBtn(f.title, { onclick: `App.go('risk','feedback-detail',${q(f.id)})` })}</div><small class="muted">${esc(categories[f.category] || '业务问题')} · ${esc(f.createdAt)}</small>` },
       { title: '资产 / 生产版本', render: f => `${esc(f.assetName)}<div class="muted">${esc(f.productionVersion)}</div>` },
       { title: '处理状态', width: '125px', render: f => badge(service.FEEDBACK_STATUS, f.status) },

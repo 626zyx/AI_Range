@@ -1,5 +1,6 @@
 import * as UI from '../core/ui.js';
 import * as Ingestion from '../domain/asset-ingestion.js';
+import { applicationAssetTypeLabel } from '../domain/application-assets.js';
 
 const e=UI.esc, tabs=[['info','接入说明'],['receipts','接收记录']];
 const batchLabels={success:['成功','green'],partial:['部分成功','amber'],failed:['失败','red']};
@@ -47,7 +48,7 @@ function infoPanel(){
   const contract=detail.contract;
   return `<div class="ing-info"><p class="ing-intro">由企业自有系统或脚本提交资产清单，平台完成校验和保存后返回处理结果：成功、部分成功或失败。支持定时推送，定时任务由调用方配置。</p>
     <div class="ing-endpoint"><span class="ing-method">${e(contract.method)}</span><code>${e(contract.path)}</code>${UI.linkBtn('复制路径',{onclick:"App.ingCopy('endpoint')"})}</div>
-    <p class="ing-help">实际部署时使用服务域名加上述路径。请求体为 <code>requestId</code> 和 <code>assets</code> 数组；每条资产包含以下 6 个字段。</p>
+    <p class="ing-help">实际部署时使用服务域名加上述路径。请求体为 <code>requestId</code> 和 <code>assets</code> 数组；每条资产包含以下 ${contract.fields.length} 个字段。资产类型与地址类型分别填写，登记成功不代表已通过任务使用校验。</p>
     <div class="ing-section-heading"><h3>资产字段</h3>${UI.linkBtn('下载接口文档',{onclick:'App.ingDownloadDocs()'})}</div>
     ${UI.table([{title:'字段',width:'160px',render:row=>'<code>'+e(row.key)+'</code><small class="ing-cell-sub">'+e(row.label)+'</small>'},{title:'必填',width:'55px',render:row=>row.required?'是':'否'},{title:'说明',render:row=>e(row.description)}],contract.fields)}
     <p class="ing-help">重复推送按资产 ID 更新；相同请求 ID 与内容不会重复入库。单条错误不影响其他有效条目，未推送的资产不会被删除。完整校验规则见接口文档。</p>
@@ -64,7 +65,7 @@ function receiptDetails(batch){
     <dl class="ing-meta"><div><dt>批次编号</dt><dd><code>${e(batch.id)}</code></dd></div><div><dt>请求编号</dt><dd><code>${e(batch.requestId||'—')}</code></dd></div><div><dt>接收时间</dt><dd>${e(time(batch.receivedAt))}</dd></div></dl>
     <dl class="ing-result-count">${counts.map(([label,value])=>'<div data-receipt-count="'+label+'"><dt>'+label+'</dt><dd class="'+(label==='失败'&&value>0?'ing-failed':'')+'">'+count(value)+'</dd></div>').join('')}${batch.total==null?'':'<div class="ing-success-breakdown"><dt>成功明细</dt><dd>新增 '+count(batch.created)+' · 更新 '+count(batch.updated)+' · 未变化 '+count(batch.unchanged)+'</dd></div>'}</dl>
     ${batch.note?'<p class="ing-help">'+e(batch.note)+'</p>':''}${batch.errors?.length?'<p class="ing-error">'+batch.errors.map(e).join('；')+'</p>':''}${advice?'<p class="ing-help">'+advice+'</p>':''}
-    ${batch.items?.length?UI.table([{title:'序号',width:'50px',render:row=>'<span data-receipt-item="'+e(row.index)+'" data-asset-id="'+e(row.assetId||'')+'">'+e(row.index)+'</span>'},{title:'资产 ID / 名称',width:'190px',render:row=>'<code>'+e(row.assetId||'未提供 ID')+'</code><small class="ing-cell-sub">'+e(row.name||'未提供名称')+'</small>'},{title:'结果',width:'80px',render:row=>UI.badge(...itemLabels[row.status])},{title:'说明',render:itemExplanation}],batch.items):'<p class="ing-empty-detail">'+(batch.total==null?'请求未能解析，无法识别资产条目，数量未知。':'本批次暂无可展示的条目明细。')+'</p>'}</div>`;
+    ${batch.items?.length?UI.table([{title:'序号',width:'50px',render:row=>'<span data-receipt-item="'+e(row.index)+'" data-asset-id="'+e(row.assetId||'')+'">'+e(row.index)+'</span>'},{title:'资产 ID / 名称',width:'190px',render:row=>'<code>'+e(row.assetId||'未提供 ID')+'</code><small class="ing-cell-sub">'+e(row.name||'未提供名称')+'</small>'},{title:'资产类型',width:'100px',render:row=>e(applicationAssetTypeLabel(row.assetType))},{title:'结果',width:'80px',render:row=>UI.badge(...itemLabels[row.status])},{title:'说明',render:itemExplanation}],batch.items):'<p class="ing-empty-detail">'+(batch.total==null?'请求未能解析，无法识别资产条目，数量未知。':'本批次暂无可展示的条目明细。')+'</p>'}</div>`;
 }
 function receiptsPanel(){
   const selected=detail.receiptId&&Ingestion.getAssetReceipt(detail.receiptId);if(selected)return receiptDetails(selected);

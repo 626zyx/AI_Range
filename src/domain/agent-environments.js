@@ -1,3 +1,4 @@
+import { matchesKeyword } from './input-rules.js';
 import { shortText, longText, textError, generatedName, copyName, characterCount, searchText } from './input-rules.js';
 import { resourceDeletionError } from './deletion-policy.js';
 import { assertEnvironmentCapacity } from './environment-capacity.js';
@@ -149,7 +150,7 @@ function assertGenerationComplete(question) {
 
 export function getAgentQuestions({ status = 'published', bankId, q = '' } = {}) {
   const query = String(q).trim().toLowerCase();
-  return [...builtins, ...custom].filter(item => (status === 'all' || item.status === status) && (!bankId || item.bankId === bankId) && (!query || `${item.title} ${item.taskId} ${item.business}`.toLowerCase().includes(query))).map(view);
+  return [...builtins, ...custom].filter(item => (status === 'all' || item.status === status) && (!bankId || item.bankId === bankId) && (matchesKeyword(query, item.title, item.goal))).map(view);
 }
 export function getAgentQuestion(id) { const found = raw(id); return found ? view(found) : null; }
 export function getAgentBusinesses() { return [...new Set(getAgentQuestions().map(q => q.business))]; }

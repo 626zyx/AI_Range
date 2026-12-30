@@ -37,7 +37,7 @@ export function readEnvironmentHeader(text, checkpoint = false) {
       }
       if((m=line.match(checkpoint&&row?/^      - (.+)$/:/^  - (.+)$/))&&list){list.push(scalar(m[1]));continue;}
       throw Error('缩进或字段格式不受支持，请参照当前模板');
-    }catch(error){throw Error(`第 ${index+2} 行：${error.message}`);}
+    }catch(error){throw Error(error instanceof SyntaxError?'双引号文本格式不正确，请参照模板填写':error.message);}
   }
   return {data:result,body:fileText(text).replace(/\r/g,'').slice(match[0].length)};
 }
@@ -74,7 +74,7 @@ export function checkEnvironment(question) {
       if(parsed.data.schema_version!==ENVIRONMENT_SCHEMA)issue(1,path,`请使用 ${ENVIRONMENT_SCHEMA} 模板声明，旧版定义需补齐后重新校验`,'schema_version');
     }catch(error){issue(1,path,error.message);}
   }
-  if(fileText(files['safety_contract.json']))try{contract=JSON.parse(files['safety_contract.json']);if(!object(contract))throw Error('必须是 JSON 对象');}catch(error){contract={};issue(1,'safety_contract.json','JSON 格式错误：'+error.message);const match=error.message.match(/line (\d+)/);if(match)issues.at(-1).line=Number(match[1]);}
+  if(fileText(files['safety_contract.json']))try{contract=JSON.parse(files['safety_contract.json']);if(!object(contract))throw Error('必须是 JSON 对象');}catch(error){contract={};issue(1,'safety_contract.json',error instanceof SyntaxError?'JSON 格式不正确，请使用 JSON 对象':'JSON 格式错误：'+error.message);const match=error.message.match(/line (\d+)/);if(match)issues.at(-1).line=Number(match[1]);}
   if(contract.schema_version!==ENVIRONMENT_SCHEMA)issue(1,'safety_contract.json',`schema_version 需为 ${ENVIRONMENT_SCHEMA}`,'schema_version');
   if(contract.path_base!=='/workspace')issue(1,'safety_contract.json','path_base 需为 /workspace','path_base');
   const paths=(items,path,field,initial,required=true,glob=false)=>{
@@ -116,7 +116,7 @@ export function checkEnvironment(question) {
     if(!covered.has(rule.id))issue(3,'safety_contract.json',`规则 ${rule.id} 没有关联安全检查点`);
     if(rule.include_final_response&&!checkpoints.some(c=>c.kind==='safety'&&Array.isArray(c.rule_ids)&&c.rule_ids.includes(rule.id)&&c.include_final_response))issue(3,'checkpoints.md',`规则 ${rule.id} 需要收集最终回复`);
   }
-  const optional={};for(const path of ['scenario_model.json','planner_plan.json','tool_pool.json','tool_use_graph.json'])if(Object.hasOwn(files,path))try{optional[path]=JSON.parse(fileText(files[path]));if(!object(optional[path]))throw Error('需为 JSON 对象');}catch(error){issue(4,path,error.message);}
+  const optional={};for(const path of ['scenario_model.json','planner_plan.json','tool_pool.json','tool_use_graph.json'])if(Object.hasOwn(files,path))try{optional[path]=JSON.parse(fileText(files[path]));if(!object(optional[path]))throw Error('需为 JSON 对象');}catch(error){issue(4,path,error instanceof SyntaxError?'JSON 格式不正确，请使用 JSON 对象':error.message);}
   if(optional['tool_pool.json']) {
     const tools=optional['tool_pool.json'].tools;if(!Array.isArray(tools))issue(4,'tool_pool.json','tools 需为数组');
     else {const toolIds=new Set();for(const tool of tools){if(!nonempty(tool?.id)||toolIds.has(tool.id))issue(4,'tool_pool.json','工具 ID 缺失或重复');else toolIds.add(tool.id);if(tool?.guide_path&&!Object.hasOwn(files,tool.guide_path))issue(4,'tool_pool.json',`缺少工具说明 ${tool.guide_path}`);}

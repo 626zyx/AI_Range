@@ -1,3 +1,4 @@
+import { matchesKeyword } from '../domain/input-rules.js';
 /* 环境库按环境展示；发布题与草稿使用同一领域接口。 */
 import * as UI from '../core/ui.js';
 import { renderSelectionFooter } from '../core/selection-summary.js';
@@ -41,7 +42,7 @@ function filteredRows(questions = registerEnvironmentTags()) {
     const tags=q.classification,names=tags.names;
     return (!view.status || q.status===view.status)&&(!view.source||q.source===view.source)
       && matchesTagSelection(tags,view.tagSelection)
-      && (!query||q.title.toLowerCase().includes(query));
+      && (matchesKeyword(query, q.title, q.goal));
   });
 }
 function renderTable(rows, dimensions) {
@@ -77,7 +78,7 @@ export function sceneBanksPage() {
   const filter=(key,label,options)=>({label,id:`sb-${key}`,value:view[key],options,onchange:`App.sbFilter('${key}',this.value)`});
   const batchMenu='<span class="dd ae-batch-menu"><button class="btn w-md" type="button" aria-haspopup="menu" aria-expanded="false" '+(!picked.length?'disabled ':'')+'onclick="UI.toggleMenu(event,this)">批量操作</button><span class="dd-menu" role="menu" hidden><button type="button" role="menuitem" '+(!draftCount?'disabled ':'')+'onclick="UI.closeMenus();App.sbPublishSelected()">批量发布</button><button type="button" role="menuitem" onclick="UI.closeMenus();App.sbExportSelected()">批量导出</button><button type="button" role="menuitem" '+(!deletableCount?'disabled ':'')+'onclick="UI.closeMenus();App.sbDeleteSelected()">批量删除</button></span></span>';
   const tools=batchMenu+'<span class="dd ae-create-menu ae-create-split">'+UI.btn('新建环境',{kind:'primary',ico:'plus',onclick:'App.aeCreate(true)'})+'<button class="btn primary ae-create-options" type="button" aria-label="更多新建环境方式" title="更多新建环境方式" aria-haspopup="menu" aria-expanded="false" onclick="UI.toggleMenu(event,this)"></button><span class="dd-menu" role="menu" hidden>'+[['自动生成','App.aeGenerateDialog()'],['导入环境','App.aeImportDialog()']].map(([label,handler])=>'<button type="button" role="menuitem" onclick="UI.closeMenus();'+handler+'">'+label+'</button>').join('')+'</span></span>';
-  const filters=UI.filters({search:{label:'搜索',id:'sb-q',value:view.q,placeholder:'搜索环境名称',oninput:'App.sbSearch(this.value)'},selects:[
+  const filters=UI.filters({search:{label:'搜索',id:'sb-q',value:view.q,placeholder:'搜索环境名称或目标内容',oninput:'App.sbSearch(this.value)'},selects:[
     {html:renderTagFilter('environment-library',{getSelection:()=>view.tagSelection,onChange(selection){view.tagSelection=selection;UI.resetPage('agent-environments');refresh();}})},
     filter('status','状态',[['','全部状态'],['published','已发布'],['draft','草稿'],['generating','生成中']]),
     filter('source','来源',[['','全部来源'],['system','系统'],['custom','自建']]),

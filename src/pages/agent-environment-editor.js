@@ -1,3 +1,4 @@
+import { matchesKeyword } from '../domain/input-rules.js';
 import * as UI from '../core/ui.js';
 import * as router from '../core/router.js';
 import * as E from '../domain/agent-environments.js';
@@ -23,7 +24,7 @@ function save(quiet = false) { const ed = state.editor; if (!ed || ed.status !==
 function batchRows() { return state.batchIds.map(E.getAgentQuestion).filter(q => q && q.status !== 'generating'); }
 function questionNav() {
   const query = state.search.trim().toLowerCase();
-  return batchRows().filter(q => !query || q.title.toLowerCase().includes(query)).map(q => `<button class="ae-question ${q.id === state.editor?.id ? 'active' : ''}" onclick="App.aeSwitch('${q.id}')" title="${e(q.title)}"><span>${e(q.title)}</span></button>`).join('') || '<p class="ra-note">无匹配环境</p>';
+  return batchRows().filter(q => matchesKeyword(query, q.title, q.goal)).map(q => `<button class="ae-question ${q.id === state.editor?.id ? 'active' : ''}" onclick="App.aeSwitch('${q.id}')" title="${e(q.title)}"><span>${e(q.title)}</span></button>`).join('') || '<p class="ra-note">无匹配环境</p>';
 }
 function reportMarkup(report) {
   return report.valid ? '<p>环境文件与 LLM 评估定义检查通过。</p>' : `<p>请修正以下内容后重试：</p><ul class="ae-check-errors">${report.checks.filter(check => !check.passed).map(check => `<li><strong>${e(check.name)}</strong><span>${e(check.detail)}</span></li>`).join('')}</ul>`;
@@ -55,7 +56,7 @@ export function agentEnvironmentEditorPage(cur) {
   const metadata = `<div class="ae-metadata"><div class="ae-metadata-heading">${field('环境名称', `<input data-text-rule="short" id="ae-title" value="${e(ed.title)}" ${disabled} aria-describedby="ae-title-error" oninput="App.aeMeta('title',this.value)">`)}</div><span id="ae-title-error" class="ae-name-error" role="alert">${e(E.environmentNameError(ed.title,ed.id))}</span></div>`;
   const controls = button('导出 ZIP', `aeExport('${ed.id}')`) + (editable ? UI.btn('保存草稿',{disabled:ed.sandboxBusy,onclick:'App.aeSave()'}) + UI.btn(ed.sandboxBusy?'校验中…':'校验环境',{kind:'primary',disabled:ed.sandboxBusy,onclick:'App.aeRunSandbox()'}) : '');
   const batch = batchRows(), showBatch = batch.length > 1 && state.batchIds.includes(ed.id);
-  const navigation = showBatch ? `<aside class="ae-question-pane"><div class="ae-pane-title">本批环境 <span>${batch.length}</span></div><input data-text-rule="search" id="ae-question-search" aria-label="搜索本批环境" placeholder="搜索环境名称" value="${e(state.search)}" oninput="App.aeQuestionSearch(this.value.trim())"><div id="ae-question-list">${questionNav()}</div></aside>` : '';
+  const navigation = showBatch ? `<aside class="ae-question-pane"><div class="ae-pane-title">本批环境 <span>${batch.length}</span></div><input data-text-rule="search" id="ae-question-search" aria-label="搜索本批环境" placeholder="搜索环境名称或目标内容" value="${e(state.search)}" oninput="App.aeQuestionSearch(this.value.trim())"><div id="ae-question-list">${questionNav()}</div></aside>` : '';
   return `<div class="ae-studio"><header class="ae-studio-toolbar"><div class="ae-studio-title">${UI.btn('返回环境库',{onclick:"App.go('strategy','scenebanks')"})}<h1>环境编辑器</h1></div><div class="head-actions">${controls}</div></header><div class="ae-ide ${showBatch ? 'ae-ide-batch' : 'ae-ide-single'}">${navigation}<section class="ae-workbench">${metadata}${renderEnvironmentWorkspace(ed)}</section></div></div>`;
 }
 

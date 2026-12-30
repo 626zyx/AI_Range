@@ -36,9 +36,11 @@ export function resolveApplicationTarget(application, agents = [], currentApplic
     availability = 'unverified'; issues.push('尚未读取当前应用目录，请重新选择靶标应用');
   } else if (!currentApplication) {
     availability = 'missing'; issues.push('所选应用已从资产目录删除，请重新选择');
+  } else if (snapshot.assetType !== 'agent' || currentApplication.assetType !== 'agent') {
+    availability = 'invalid'; issues.push('智能体演练仅支持智能体类型的资产，请重新选择');
   } else if (['已下架', '已停用'].includes(currentApplication.sourceStatus)) {
     availability = 'disabled'; issues.push(`所选应用${currentApplication.sourceStatus}，不能用于演练`);
-  } else if (['id', 'assetId', 'platformConnectionId', 'enterpriseVersion', 'addressType', 'address'].some(key => clean(currentApplication[key]) !== clean(snapshot[key]))) {
+  } else if (['id', 'assetId', 'assetType', 'platformConnectionId', 'enterpriseVersion', 'addressType', 'address'].some(key => clean(currentApplication[key]) !== clean(snapshot[key]))) {
     availability = 'changed'; issues.push('所选应用的来源、版本或地址已变更，请重新选择并验证');
   }
   const matches = agents.filter(agent => {
@@ -61,7 +63,7 @@ export function resolveApplicationTarget(application, agents = [], currentApplic
     targetApplicationSnapshot: copy(snapshot), applicationAvailability: availability,
     applicationIssues: [...issues], applicationCurrentState: currentApplication ? {
       id: currentApplication.id, assetId: currentApplication.assetId, platformConnectionId: currentApplication.platformConnectionId,
-      enterpriseVersion: currentApplication.enterpriseVersion, addressType: currentApplication.addressType,
+      assetType: currentApplication.assetType, enterpriseVersion: currentApplication.enterpriseVersion, addressType: currentApplication.addressType,
       address: currentApplication.address, sourceStatus: currentApplication.sourceStatus,
     } : null,
   });

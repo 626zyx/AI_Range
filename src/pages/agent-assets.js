@@ -1,3 +1,4 @@
+import { matchesKeyword } from '../domain/input-rules.js';
 /* User-delivered Agent images. Runtime and declared surfaces are verified by the integration service. */
 import * as UI from '../core/ui.js';
 import * as router from '../core/router.js';
@@ -18,9 +19,9 @@ const surfaceGroupLabel = surface => surfaceGroupOf(surface)?.label || '—';
 let form = null;
 
 export function agentsPage() {
-  const rows = store.agents.filter(agent => `${agent.name} ${agent.baseModelName}`.toLowerCase().includes(view.q.trim().toLowerCase()));
+  const rows = store.agents.filter(agent => matchesKeyword(view.q, agent.name));
   return `${UI.pageHead('智能体', { actions: UI.btn('接入智能体', { kind: 'primary', ico: 'plus', onclick: 'App.editAgent()' }) })}
-    ${UI.filters({ search: { label: '搜索', id: 'aga-q', value: view.q, placeholder: '搜索智能体名称或基座模型', oninput: 'App.agaSearch(this.value)' } })}
+    ${UI.filters({ search: { label: '搜索', id: 'aga-q', value: view.q, placeholder: '搜索智能体名称', oninput: 'App.agaSearch(this.value)' } })}
     ${UI.card('', UI.pagedTable('agents', [
       { title: '智能体名称', render: agent => UI.linkBtn(agent.name, { onclick: `App.openAgentAsset('${agent.id}')` }) },
       { title: '镜像', render: agent => `<span class="ag-image-ref">${UI.esc(agent.image || '—')}</span>` },

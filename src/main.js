@@ -52,7 +52,7 @@ import { dataRulePage, actions as resultLevelActions } from './pages/result-leve
 import { tagManagementPage, actions as tagManagementActions } from './pages/tag-management.js';
 import { actions as tagFilterActions } from './core/tag-filter.js';
 import { actions as modelComposerActions } from './core/model-composer.js';
-import { syncIdeScroll, syncIdeEditor, ideCodeKey } from './core/web-ide.js';
+import { ideCodeKey } from './core/web-ide.js';
 import { agentWebIdePage, actions as agentWebIdeActions } from './pages/agent-web-ide.js';
 import { initializeDemoSession, isDemoReady } from './domain/demo-session.js';
 import { actions as loginActions } from './pages/demo-login.js';
@@ -163,7 +163,7 @@ window.App = Object.assign(
   agentDetailActions,
   loginActions,
 );
-window.UI = {...ui, syncIdeScroll, syncIdeEditor, ideCodeKey};
+window.UI = {...ui, ideCodeKey};
 window.Shell = shell.api;
 
 router.beforeNavigate(({to}) => isDemoReady() || to.page === 'home');

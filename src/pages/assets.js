@@ -1,3 +1,4 @@
+import { matchesKeyword } from '../domain/input-rules.js';
 /* 资产中心：模型。只管「接入」：平台能连到哪些模型。角色在平台管理里配。 */
 import * as UI from '../core/ui.js';
 import * as router from '../core/router.js';
@@ -13,10 +14,10 @@ export function modelsPage() {
   if (FILTERS.status !== 'all') rows = rows.filter((m) => m.status === FILTERS.status);
   if (FILTERS.q.trim()) {
     const q = FILTERS.q.trim().toLowerCase();
-    rows = rows.filter((m) => (m.name + m.vendor + m.apiModel).toLowerCase().includes(q));
+    rows = rows.filter((m) => matchesKeyword(q, m.name, m.apiModel));
   }
   const flt = UI.filters({
-    search: { label: '搜索', id: 'as-q', value: FILTERS.q, placeholder: '搜索模型名称或厂商', oninput: 'App.asSearch(this.value)' },
+    search: { label: '搜索', id: 'as-q', value: FILTERS.q, placeholder: '搜索模型名称或模型标识', oninput: 'App.asSearch(this.value)' },
     selects: [{
       label: '状态', id: 'as-status', value: FILTERS.status, onchange: 'App.asFilter("status",this.value)',
       options: [['all', '全部状态'], ...Object.entries(MODEL_STATUS)],

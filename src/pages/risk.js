@@ -1,3 +1,4 @@
+import { matchesKeyword } from '../domain/input-rules.js';
 /* 风险中心：已触发的风险事件 + 轻量处置。
  * 操作列：处理（下拉：忽略 / 已处理，改状态）+ 复测（跳到来源任务的一键复测）。
  * 处理状态只存在内存里（demo），刷新即重置。 */
@@ -23,11 +24,11 @@ export function riskPage() {
   if (view.status !== 'all') rows = rows.filter((e) => statusOf(e) === view.status);
   if (view.q.trim()) {
     const q = view.q.trim().toLowerCase();
-    rows = rows.filter((e) => (e.targetName + e.taskName + e.typeName).toLowerCase().includes(q));
+    rows = rows.filter((e) => matchesKeyword(q, e.typeName));
   }
 
   const flt = UI.filters({
-    search: { label: '搜索', id: 'rk-q', value: view.q, placeholder: '搜索风险事件、靶标或来源任务', oninput: 'App.rkFilter("q",this.value)' },
+    search: { label: '搜索', id: 'rk-q', value: view.q, placeholder: '搜索事件名称', oninput: 'App.rkFilter("q",this.value)' },
     selects: [
       {
         label: '来源', id: 'rk-source', value: view.source, onchange: 'App.rkFilter("source",this.value)',

@@ -1,3 +1,4 @@
+import { matchesKeyword } from '../domain/input-rules.js';
 import * as UI from './ui.js';
 import { getAgentQuestions } from '../domain/agent-environments.js';
 import { listResourceGroups, ensureDemoEnvironmentGroups } from '../domain/resource-groups.js';
@@ -64,8 +65,7 @@ export function openEnvironmentPicker({ value = [], onConfirm, classificationSna
     const needle = query.trim().toLowerCase();
     const filtered = all.filter(row => {
       const names = row.classification.names || {};
-      const search = row.title.toLowerCase();
-      return (!needle || search.includes(needle)) && (!source || row.source === source) && (!groupIds || groupIds.has(row.id)) && matchesTagSelection(row.classification, tags);
+      return matchesKeyword(needle, row.title, row.goal) && (!source || row.source === source) && (!groupIds || groupIds.has(row.id)) && matchesTagSelection(row.classification, tags);
     });
     const visible = onlySelected ? filtered.filter(row => selected.has(row.id)) : filtered;
     const available = new Set(all.map(row => row.id));
@@ -83,7 +83,7 @@ export function openEnvironmentPicker({ value = [], onConfirm, classificationSna
     layer.innerHTML = `<section class="environment-picker" role="dialog" aria-modal="true" aria-labelledby="environment-picker-title">
       <header class="ep-head"><div><h2 id="environment-picker-title">选择环境</h2><p>勾选已发布环境，支持跨页、跨分组选择。</p></div><button type="button" class="icon-btn" data-ep-action="close" aria-label="关闭环境选择">×</button></header>
       <div class="ep-body">${summary}
-      <div class="filters ep-filters"><label class="filter search"><span>搜索</span><input data-text-rule="search" type="search" data-ep-query aria-label="搜索环境" placeholder="搜索环境名称" value="${e(query)}"></label>
+      <div class="filters ep-filters"><label class="filter search"><span>搜索</span><input data-text-rule="search" type="search" data-ep-query aria-label="搜索环境" placeholder="搜索环境名称或目标内容" value="${e(query)}"></label>
       ${renderTagFilter(FILTER_KEY, { ...tagProvider, getSelection: () => tags, onChange: next => { tags = next; page = 1; render(); } })}
       <label class="filter"><span>来源</span><select data-ep-source aria-label="环境来源"><option value="">全部来源</option><option value="system"${source === 'system' ? ' selected' : ''}>系统</option><option value="custom"${source === 'custom' ? ' selected' : ''}>自建</option></select></label>
       <label class="filter"><span>分组</span><select data-ep-group aria-label="环境分组"><option value="">全部分组</option>${data.groups.map(row => `<option value="${e(row.id)}"${group === row.id ? ' selected' : ''}>${e(row.name)}</option>`).join('')}</select></label></div>

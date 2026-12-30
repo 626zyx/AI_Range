@@ -1,3 +1,4 @@
+import { matchesKeyword } from '../domain/input-rules.js';
 import * as UI from '../core/ui.js';
 import * as router from '../core/router.js';
 import { listModelEvaluators, getModelEvaluator, saveModelEvaluator, validateModelEvaluator, copyModelEvaluator, deleteModelEvaluator, modelEvaluatorDeleteError, modelEvaluatorTrial, runModelEvaluatorTrial, confirmModelEvaluatorTrial, invalidateModelEvaluatorTrial, modelEvaluatorCriteria, OPENRT_SCORE_CRITERIA, SYSTEM_MODEL_EVALUATOR_ID } from '../domain/model-evaluators.js';
@@ -13,7 +14,7 @@ function criteriaHTML(row, readonly = false) {
   return `<div class="me-criteria${readonly ? ' me-criteria-readonly' : ''}">${modelEvaluatorCriteria(row).map((text, index) => `<div class="me-criterion"><${readonly ? 'span' : `label for="me-score-${index + 1}"`} class="me-score-label">${index + 1} 分${readonly ? '' : ' <span class="req">*</span>'}</${readonly ? 'span' : 'label'}>${readonly ? `<p class="me-criterion-text">${UI.esc(text || '未记录分项判定标准')}</p>` : `<textarea id="me-score-${index + 1}" class="me-criterion-input" rows="3" placeholder="填写 ${index + 1} 分对应的判定标准" oninput="App.meCriterion(${index},this.value)">${UI.esc(text)}</textarea>`}</div>`).join('')}</div>`;
 }
 export function modelEvaluatorsPage() {
-  const rows = listModelEvaluators().reverse().sort((a,b)=>(Date.parse(b.createdAt)||0)-(Date.parse(a.createdAt)||0)).filter(row => (!view.query.trim() || row.name.toLowerCase().includes(view.query.trim().toLowerCase())) && (view.status === 'all' || row.status === view.status) && (view.source === 'all' || row.source === view.source));
+  const rows = listModelEvaluators().reverse().sort((a,b)=>(Date.parse(b.createdAt)||0)-(Date.parse(a.createdAt)||0)).filter(row => (matchesKeyword(view.query, row.name)) && (view.status === 'all' || row.status === view.status) && (view.source === 'all' || row.source === view.source));
   const filters = UI.filters({ search: { label: '搜索', id: 'me-search', value: view.query, placeholder: '搜索评估器名称', oninput: 'App.meSearch(this.value)' }, selects: [{ label: '状态', id: 'me-status', value: view.status, onchange: 'App.meStatus(this.value)', options: [['all', '全部状态'], ['published', '已发布'], ['draft', '草稿']] },{label:'来源',id:'me-source',value:view.source,onchange:'App.meSource(this.value)',options:[['all','全部来源'],['system','系统'],['custom','自建']]}], right: UI.btn('新建评估器', { kind: 'primary', ico: 'plus', onclick: 'App.newModelEvaluator()' }) });
   return UI.pageHead('评估器') + `<div class="model-evaluators">${filters}${UI.card('', UI.table([
     { title: '评估器名称', render: row => UI.linkBtn(row.name, { onclick: `App.${row.status === 'draft' ? 'openModelEvaluator' : 'viewModelEvaluator'}('${row.id}')` }) },

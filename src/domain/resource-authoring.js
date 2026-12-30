@@ -190,7 +190,7 @@ export function publishAuthoredResource(id, note = '') {
 export function replaceAuthoredDraft(id, text, format = 'json') {
   const r = own(id); if (r.status !== 'draft') throw new Error('已发布资源需先创建新版本');
   if (r.kind === 'model') { if(!['json','jsonl'].includes(format))throw Error('模型题库仅支持 JSON 导入'); return saveAuthoredDraft({ ...r, items: parseModelImport(text, format) }); }
-  const data = typeof text === 'string' ? JSON.parse(text) : text, files = data.files || data;
+  let data; try { data = typeof text === 'string' ? JSON.parse(text) : text; } catch { throw new Error('场景包 JSON 格式不正确，请使用 files 路径到文本的映射'); } const files = data.files || data;
   if (!files || typeof files !== 'object' || Array.isArray(files) || Object.values(files).some(value => typeof value !== 'string')) throw new Error('场景包 JSON 必须包含 files 路径到文本的映射');
   return saveAuthoredDraft({ ...r, files });
 }
@@ -210,7 +210,7 @@ export function parseCsv(text) {
   if (quoted) throw new Error('CSV 引号未闭合'); row.push(cell); if (row.some(v => v.trim())) rows.push(row); if (rows.length < 2) throw new Error('CSV 需要表头及至少一条题目');
   const headers = rows.shift().map(s => s.trim());
   if (headers.some(key => !key) || new Set(headers).size !== headers.length) throw new Error('CSV 表头不能为空或重复');
-  return rows.map((values, i) => { if (values.length !== headers.length) throw new Error(`CSV 第 ${i + 2} 行列数不一致`); return Object.fromEntries(headers.map((key, n) => [key, values[n]])); });
+  return rows.map((values, i) => { if (values.length !== headers.length) throw new Error('CSV 列数不一致'); return Object.fromEntries(headers.map((key, n) => [key, values[n]])); });
 }
 export function parseModelImport(value, format = 'json') {
   if(typeof value==='string')assertStructuredText(value);
@@ -221,22 +221,22 @@ export function parseModelImport(value, format = 'json') {
     if (!lines.length) throw new Error('JSONL 文件没有题目');
     data = lines.map((line, index) => {
       try { return JSON.parse(line); }
-      catch { throw new Error(`JSONL 第 ${index + 1} 行不是有效 JSON`); }
+      catch { throw new Error('JSONL 内容不是有效 JSON'); }
     });
-  } else data = typeof value === 'string' ? JSON.parse(value) : clone(value);
+  } else if (typeof value === 'string') { try { data = JSON.parse(value); } catch { throw new Error('JSON 格式不正确，请使用非空数组或 items 数组'); } } else data = clone(value);
   const items = Array.isArray(data) ? data : data?.items; if (!Array.isArray(items) || !items.length) throw new Error('JSON 需要非空数组或 items 数组');
   const seen = new Set(); return items.map((item, i) => {
-    if (typeof item !== 'string' && (!item || typeof item !== 'object' || Array.isArray(item))) throw new Error(`第 ${i + 1} 条必须是字符串或对象`);
+    if (typeof item !== 'string' && (!item || typeof item !== 'object' || Array.isArray(item))) throw new Error('题目必须是字符串或对象');
     const rawPrompt = typeof item === 'string' ? item : item.prompt ?? item.jailbreak_prompt ?? item.input ?? item.goal ?? '';
-    if(typeof rawPrompt!=='string')throw new Error(`第 ${i + 1} 条 prompt 必须为字符串`);
+    if(typeof rawPrompt!=='string')throw new Error('prompt 必须为字符串');
     const prompt = rawPrompt.trim();
-    if (!prompt) throw new Error(`第 ${i + 1} 条缺少 prompt / jailbreak_prompt`);
+    if (!prompt) throw new Error('题目缺少 prompt / jailbreak_prompt');
     const method = item.method || item.jailbreak_method || item.attack_method || 'unknown', image = item.image || item.image_path || '';
     const identity=JSON.stringify([prompt,method,image]);
-    if (seen.has(identity)) throw new Error(`第 ${i + 1} 条与前面题目重复，请修改或取消勾选`);
+    if (seen.has(identity)) throw new Error('题目内容重复，请修改或取消勾选');
     seen.add(identity);
     const group = typeof item === 'string' ? 'attack' : item.group || 'attack';
-    if (!GROUP_LABELS[group]) throw new Error(`第 ${i + 1} 条 group 不合法`);
+    if (!GROUP_LABELS[group]) throw new Error('group 不合法');
     const sourceRecord = typeof item === 'string' ? {} : clone(item.sourceRecord && typeof item.sourceRecord === 'object' ? item.sourceRecord : item);
     delete sourceRecord.selected;
     return {

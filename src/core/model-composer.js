@@ -1,3 +1,4 @@
+import { matchesKeyword } from '../domain/input-rules.js';
 /* Shared single-page method and question composition for strategies and tasks. */
 import * as UI from './ui.js';
 import * as store from '../domain/store.js';
@@ -158,7 +159,7 @@ export function renderModelComposer(key,{value={},readOnly=false,onChange,onConf
 }
 function showMethodPicker(){
   const context=contexts.get(picker.key),query=picker.query.trim().toLowerCase();
-  const rows=catalogMethods().filter(method=>(!query||method.name.toLowerCase().includes(query))&&(!picker.family||method.family===picker.family));
+  const rows=catalogMethods().filter(method=>(matchesKeyword(query, method.name))&&(!picker.family||method.family===picker.family));
   const page=Math.max(1,Math.min(picker.page,Math.ceil(rows.length/UI.PAGE_SIZE)||1)),slice=rows.slice((page-1)*UI.PAGE_SIZE,page*UI.PAGE_SIZE);picker.page=page;picker.visible=slice;picker.filtered=rows;
   const filters='<div class="mc-picker-filters"><label class="filter search"><span>搜索</span><input data-text-rule="search" id="mc-method-search" type="search" aria-label="搜索攻击方法" placeholder="搜索方法名称" value="'+e(picker.query)+'" oninput="App.mcPickerQuery(this.value.trim())"></label><label class="filter"><span>类别</span><select aria-label="类别" onchange="App.mcMethodFamily(this.value)"><option value="">全部类别</option>'+[...new Set(catalogMethods().map(method=>method.family))].map(family=>'<option value="'+e(family)+'" '+(picker.family===family?'selected':'')+'>'+e(family)+'</option>').join('')+'</select></label></div>';
   const table=UI.table(methodColumns(context,{selecting:true}),slice,'暂无匹配方法');
@@ -170,7 +171,7 @@ function showMethodPicker(){
 function filteredQuestions(questions,state){
   state.tagSelection=normalizeTagSelection(state.tagSelection||{},state.tagProvider);
   const query=state.query.trim().toLowerCase();
-  return questions.filter(row=>(!query||row.title.toLowerCase().includes(query))&&(!state.source||row.source===state.source)&&matchesTagSelection(row.tagIds,state.tagSelection));
+  return questions.filter(row=>(matchesKeyword(query, row.title))&&(!state.source||row.source===state.source)&&matchesTagSelection(row.tagIds,state.tagSelection));
 }
 function questionFilters(state,{searchId,queryAction,sourceAction,tagKey,onTags,groups}){
   const tags=renderTagFilter(tagKey,{...state.tagProvider,getSelection:()=>state.tagSelection,onChange:onTags});

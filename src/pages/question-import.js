@@ -71,7 +71,7 @@ export const actions={
     try{const content=await readStructuredFile(file, ['json']);if(editor!==current||current.readToken!==token||!active()||document.getElementById('qi-file')!==input||input.files?.[0]!==file)return;current.format='json';current.text=content;actions.qiParse();}
     catch{if(editor===current&&current.readToken===token&&active())setError('文件读取失败，请重试');}
   },
-  qiParse(){if(!active())return;clearPreview();try{const text=currentText(),parsed=parseInput(text,editor.format);if(!parsed.valid){setError(parsed.errors.map(row=>'第 '+row.line+(editor.mode==='file'&&!row.message.startsWith('JSON 格式')?' 条：':' 行：')+row.message).join('\n'));return;}editor.parsed=parsed;editor.parsedText=text;preview(parsed);document.getElementById('qi-save').disabled=false;}catch(error){setError(error.message);}},
+  qiParse(){if(!active())return;clearPreview();try{const text=currentText(),parsed=parseInput(text,editor.format);if(!parsed.valid){setError(parsed.errors.map(row=>row.message).join('\n'));return;}editor.parsed=parsed;editor.parsedText=text;preview(parsed);document.getElementById('qi-save').disabled=false;}catch(error){setError(error.message);}},
   qiSave(){
     if(!active()||!editor.parsed)return;
     if(currentText()!==editor.parsedText){clearPreview();return setError('内容已变化，请重新解析');}

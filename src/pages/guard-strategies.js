@@ -1,3 +1,4 @@
+import { matchesKeyword } from '../domain/input-rules.js';
 import * as UI from '../core/ui.js';
 import * as router from '../core/router.js';
 import { listPickerResources, openResourcePicker } from '../core/resource-picker.js';
@@ -25,8 +26,8 @@ export function openGuardDetail(id) {
 }
 export function guardStrategyPage() {
   installStyle();const all=loadGuardStrategies();
-  const rows=all.filter(row=>(!view.q||`${row.name} ${row.model}`.toLowerCase().includes(view.q.toLowerCase()))&&(view.source==='all'||(row.builtin?'system':'custom')===view.source)&&(view.status==='all'||(row.status||'published')===view.status));
-  const filters=UI.filters({search:{label:'搜索',id:'gs-search',value:view.q,placeholder:'搜索策略名称或防护模型',oninput:"App.gsFilter('q',this.value)"},selects:[
+  const rows=all.filter(row=>(matchesKeyword(view.q, row.name))&&(view.source==='all'||(row.builtin?'system':'custom')===view.source)&&(view.status==='all'||(row.status||'published')===view.status));
+  const filters=UI.filters({search:{label:'搜索',id:'gs-search',value:view.q,placeholder:'搜索策略名称',oninput:"App.gsFilter('q',this.value)"},selects:[
     {label:'状态',id:'gs-status',value:view.status,options:[['all','全部状态'],['published','已发布'],['draft','草稿']],onchange:"App.gsFilter('status',this.value)"},
     {label:'来源',id:'gs-source',value:view.source,options:[['all','全部来源'],['system','系统'],['custom','自建']],onchange:"App.gsFilter('source',this.value)"}
   ],right:UI.btn('新增防护策略',{kind:'primary',ico:'plus',onclick:'App.newGuardStrategy()'})});

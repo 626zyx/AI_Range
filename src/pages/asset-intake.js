@@ -1,4 +1,5 @@
 import { readStructuredFile, STRUCTURED_FILE_LIMIT } from '../domain/file-limits.js';
+import { matchesKeyword } from '../domain/input-rules.js';
 import * as UI from '../core/ui.js';
 import { renderSelectionFooter } from '../core/selection-summary.js';
 import * as router from '../core/router.js';
@@ -11,7 +12,7 @@ import * as ModelImport from '../domain/model-import.js';
 const TABS=[['manual','资产目录'],['models','模型配置']];
 let activeTab='manual';
 export function selectIntakeTab(tab){if(tab==='connection')tab='manual';if(TABS.some(([id])=>id===tab))activeTab=tab;}
-const FILTER={kind:'all',status:'all',sourceStatus:'all',intakeMethod:'all',addressType:'all',query:''},selected=new Set();
+const FILTER={kind:'all',status:'all',sourceStatus:'all',intakeMethod:'all',assetType:'all',addressType:'all',query:''},selected=new Set();
 const STATUS={pending:['待测试','amber'],ready:['已连通','green'],failed:['连通失败','red']};
 const e=UI.esc, val=id=>document.getElementById(id)?.value?.trim()||'';
 const routeKey=()=>{const r=router.state();return [r.page,r.sub,r.param||''].join('/');};
@@ -22,8 +23,8 @@ const surfaceTypes=[['instruction','指令文件'],['rule','规则文件'],['ski
 function splitKey(value){const index=value.lastIndexOf('@');return[value.slice(0,index),value.slice(index+1)];}
 function selectedAssets(){return[...selected].map(x=>getAsset(...splitKey(x))).filter(Boolean);}
 function currentRows(){
- if(activeTab==='models'){const query=FILTER.query.trim().toLowerCase();return [...listModelResources()].reverse().sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||''))).filter(x=>(FILTER.status==='all'||x.status===FILTER.status)&&(!query||[x.name,x.apiModel].join(' ').toLowerCase().includes(query)));}
- return Applications.listApplicationAssets({query:FILTER.query,sourceStatus:FILTER.sourceStatus,intakeMethod:FILTER.intakeMethod,addressType:FILTER.addressType});
+ if(activeTab==='models'){const query=FILTER.query.trim();return [...listModelResources()].reverse().sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||''))).filter(x=>(FILTER.status==='all'||x.status===FILTER.status)&&matchesKeyword(query,x.name,x.apiModel));}
+ return Applications.listApplicationAssets({query:FILTER.query,sourceStatus:FILTER.sourceStatus,intakeMethod:FILTER.intakeMethod,assetType:FILTER.assetType,addressType:FILTER.addressType});
 }
 function manualMore(x){return UI.moreMenu([
  ['新版本',"App.aiNewVersion('"+x.id+"','"+x.version+"')"],
@@ -39,6 +40,7 @@ function applicationColumns({actions:withActions=true,details=true}={}){
  const columns=[
   {title:'资产 ID',width:'150px',render:x=>details?UI.linkBtn(x.assetId,{onclick:call('aaDetail',x.id),title:'查看资产 '+x.assetId}):e(x.assetId)},
   {title:'资产名称',width:'180px',render:x=>e(x.name)},
+  {title:'资产类型',width:'110px',render:x=>e(Applications.applicationAssetTypeLabel(x.assetType))},
   {title:'版本',width:'90px',render:x=>e(x.enterpriseVersion)},
   {title:'发布状态',width:'120px',render:sourceBadge},
   {title:'地址类型',width:'110px',render:x=>e(Applications.applicationAddressTypeLabel(x.addressType))},
@@ -51,7 +53,8 @@ function applicationColumns({actions:withActions=true,details=true}={}){
 }
 function manualTable(){
  const rows=currentRows(),pg=UI.paginate('asset-intake',rows);
- const filters=UI.filters({search:{label:'搜索',id:'ai-search',value:FILTER.query,placeholder:'资产名称、ID、地址',oninput:'App.aiFilter("query",this.value)'},selects:[
+ const filters=UI.filters({search:{label:'搜索',id:'ai-search',value:FILTER.query,placeholder:'资产名称或资产 ID',oninput:'App.aiFilter("query",this.value)'},selects:[
+  {label:'资产类型',id:'ai-asset-type-filter',value:FILTER.assetType,onchange:'App.aiFilter("assetType",this.value)',options:[['all','全部类型'],...Applications.APPLICATION_ASSET_TYPES.map(x=>[x.value,x.label])]},
   {label:'发布状态',id:'ai-publish-filter',value:FILTER.sourceStatus,onchange:'App.aiFilter("sourceStatus",this.value)',options:[['all','全部状态'],...[...new Set(['未发布','已发布','已下架','已停用',...Applications.listApplicationAssets().map(x=>x.sourceStatus)])].map(value=>[value,value])]},
   {label:'地址类型',id:'ai-address-type-filter',value:FILTER.addressType,onchange:'App.aiFilter("addressType",this.value)',options:[['all','全部类型'],...Applications.APPLICATION_ADDRESS_TYPES.map(x=>[x.value,x.label])]},
   {label:'接入方式',id:'ai-intake-method-filter',value:FILTER.intakeMethod,onchange:'App.aiFilter("intakeMethod",this.value)',options:[['all','全部方式'],['manual','手动登记'],['api','API 接入']]}
@@ -76,10 +79,11 @@ function openApplicationEditor(id){
  const field=(key,label,value,extra='')=>'<label class="field" for="aa-'+key+'"><span>'+label+'</span><input id="aa-'+key+'" value="'+e(value||'')+'" '+extra+'></label>';
  const statuses=[...new Set(['未发布','已发布','已下架','已停用',...(x?[x.sourceStatus]:[])])];
  UI.drawer(x?'编辑资产信息':'登记资产','<form class="ai-form aa-form" onsubmit="event.preventDefault();App.aaSave()"><div class="ai-form-grid">'+
-  field('name','资产名称 *',x?.name,'required placeholder="例如：业务智能体1镜像"')+
+  field('name','资产名称 *',x?.name,'required placeholder="例如：业务智能体或业务系统软件包"')+
   field('assetId','资产 ID',x?.assetId,'placeholder="留空自动生成" '+(x?'readonly':''))+
   field('enterpriseVersion','版本 *',x?.enterpriseVersion,'required placeholder="例如：1.0.0"')+
   '<label class="field" for="aa-sourceStatus"><span>请选择发布状态 *</span><select id="aa-sourceStatus" required aria-required="true">'+statuses.map(v=>'<option '+(v===(x?.sourceStatus||'未发布')?'selected':'')+'>'+e(v)+'</option>').join('')+'</select></label></div>'+
+  '<label class="field" for="aa-assetType"><span>资产类型 *</span><select id="aa-assetType" required aria-required="true" aria-describedby="aa-asset-type-help"><option value="">请选择资产类型</option>'+Applications.APPLICATION_ASSET_TYPES.map(type=>'<option value="'+type.value+'" '+(type.value===x?.assetType?'selected':'')+'>'+e(type.label)+'</option>').join('')+'</select><small id="aa-asset-type-help" class="ai-help">智能体：完整运行制品；软件制品：源码、二进制、固件和应用包等；其他制品：其余制品。具体使用要求在创建任务时校验。</small></label>'+
   '<label class="field" for="aa-addressType"><span>地址类型 *</span><select id="aa-addressType" required onchange="App.aaAddressType(this.value)"><option value="">请选择地址类型</option>'+Applications.APPLICATION_ADDRESS_TYPES.map(type=>'<option value="'+type.value+'" '+(type.value===x?.addressType?'selected':'')+'>'+e(type.label)+'</option>').join('')+'</select></label>'+
   field('address','资产地址 *',x?.address,'required placeholder="'+e(addressExample(x?.addressType))+'"')+
   '<p id="aa-error" class="ai-error" role="alert"></p></form>',UI.btn('取消',{onclick:'UI.closeDrawer()'})+UI.btn('保存',{kind:'primary',onclick:'App.aaSave()'}));
@@ -92,7 +96,7 @@ function agentDetail(x){
  const surfaces=UI.table([{title:'分类',render:s=>e(surfaceTypes.find(([value])=>value===(s.subtype?s.kind+':'+s.subtype:s.kind))?.[1]||s.kind)},{title:'文件路径',render:s=>'<code>'+e(s.path)+'</code>'}],x.surfaceDeclarations||[],'暂无注入面');
 
  UI.drawer(x.name,'<div class="ai-detail"><h3 class="ai-section-title">资产信息</h3>'+UI.kvTable([
-  ['资产 ID',e(x.id)],['资产名称',e(x.name)],['企业源状态',sourceBadge(x)],['配置版本',e(assetVersionLabel(x))],['负责人',e(x.owner)]
+  ['资产 ID',e(x.id)],['资产名称',e(x.name)],['资产类型',e(Applications.applicationAssetTypeLabel('agent'))],['企业源状态',sourceBadge(x)],['配置版本',e(assetVersionLabel(x))],['负责人',e(x.owner)]
  ])+'<h3 class="ai-section-title">Agent 运行配置</h3>'+UI.kvTable([
   ['镜像引用',e(x.image)],['可执行命令','<code>'+e(x.command[0]||'—')+'</code>'],['启动参数','<code>'+e(x.command.slice(1).join('; ')||'—')+'</code>'],['任务输入协议',e(x.taskInput)],['任务参数标记',e(x.promptFlag||'—')]
  ])+'<h3 class="ai-section-title">文件注入面</h3>'+surfaces+'</div>',UI.btn('关闭',{onclick:'UI.closeDrawer()'})+UI.btn('编辑',{onclick:'App.aiEdit(\''+x.id+'\',\''+x.version+'\')'})+manualMore(x));
@@ -140,9 +144,9 @@ function renderImportPreview(){
   const valid=preview.filter(x=>!x.errors.length).length;
   document.getElementById('ai-import-error').textContent='';
   document.getElementById('ai-import-preview').innerHTML='<div class="ai-preview-summary">'+UI.badge(valid+' 项可导入','green')+UI.badge((preview.length-valid)+' 项需修正',valid===preview.length?'gray':'red')+'</div>'+UI.table(importKind==='model'?[
-   {title:'行',width:'42px',key:'row'},{title:'模型名称',render:x=>e(x.data.name)},{title:'模型标识',render:x=>e(x.data.apiModel)},{title:'API 地址',render:x=>e(x.data.baseUrl)},{title:'处理结果',render:x=>x.errors.length?'<span class="ai-error">'+e(x.errors.join('；'))+'</span>':'新增'}
+   {title:'模型名称',render:x=>e(x.data.name)},{title:'模型标识',render:x=>e(x.data.apiModel)},{title:'API 地址',render:x=>e(x.data.baseUrl)},{title:'处理结果',render:x=>x.errors.length?'<span class="ai-error">'+e(x.errors.join('；'))+'</span>':'新增'}
   ]:[
-   {title:'行',width:'42px',key:'row'},{title:'资产名称',render:x=>e(x.data?.name||'—')},{title:'资产 ID',render:x=>e(x.data?.assetId||'—')},{title:'地址类型',render:x=>e(Applications.applicationAddressTypeLabel(x.data?.addressType))},
+   {title:'资产 ID',render:x=>e(x.data?.assetId||'—')},{title:'资产名称',render:x=>e(x.data?.name||'—')},{title:'资产类型',render:x=>e(x.data?.assetType?Applications.applicationAssetTypeLabel(x.data.assetType):'—')},{title:'发布状态',render:x=>e(x.data?.sourceStatus||'—')},{title:'地址类型',render:x=>e(Applications.applicationAddressTypeLabel(x.data?.addressType))},
    {title:'资产地址',render:x=>e(x.data?.address||'—')},{title:'处理结果',render:x=>x.errors.length?'<span class="ai-error">'+e(x.errors.join('；'))+'</span>':e(x.operation)}
   ],preview);
   document.getElementById('ai-import-confirm').disabled=!valid;
@@ -166,14 +170,14 @@ async function runCheck(id,version){
  }catch(error){message(error);}
 }
 export const actions={
- aiTab(tab){selectIntakeTab(tab);selected.clear();Object.assign(FILTER,{kind:'all',status:'all',sourceStatus:'all',intakeMethod:'all',addressType:'all',query:''});UI.resetPage('asset-intake');refresh();},
+ aiTab(tab){selectIntakeTab(tab);selected.clear();Object.assign(FILTER,{kind:'all',status:'all',sourceStatus:'all',intakeMethod:'all',assetType:'all',addressType:'all',query:''});UI.resetPage('asset-intake');refresh();},
  aiApiIntake:apiIntake,
  aaDetail:applicationDetail,
  aaCloseDetail:closeApplicationDetail,
  aaEdit:openApplicationEditor,
  aaAddressType(type){const input=document.getElementById('aa-address');if(input)input.placeholder=addressExample(type);},
  aaSave(){
-  try{Applications.saveManualApplication({name:val('aa-name'),assetId:val('aa-assetId'),enterpriseVersion:val('aa-enterpriseVersion'),sourceStatus:val('aa-sourceStatus'),addressType:val('aa-addressType'),address:val('aa-address')},{id:applicationEditorId||undefined});UI.closeDrawer();activeTab='manual';Object.assign(FILTER,{query:'',intakeMethod:'all',sourceStatus:'all',addressType:'all'});UI.resetPage('asset-intake');refresh();UI.toast('资产信息已保存');}
+  try{Applications.saveManualApplication({name:val('aa-name'),assetId:val('aa-assetId'),enterpriseVersion:val('aa-enterpriseVersion'),sourceStatus:val('aa-sourceStatus'),assetType:val('aa-assetType'),addressType:val('aa-addressType'),address:val('aa-address')},{id:applicationEditorId||undefined});UI.closeDrawer();activeTab='manual';Object.assign(FILTER,{query:'',intakeMethod:'all',sourceStatus:'all',assetType:'all',addressType:'all'});UI.resetPage('asset-intake');refresh();UI.toast('资产信息已保存');}
   catch(error){document.getElementById('aa-error').textContent=error.message;}
  },
  aaDelete(id){
@@ -203,12 +207,12 @@ export const actions={
  aiSelectMatching(){currentRows().forEach(x=>selected.add(key(x)));refresh();},
  aiSelectPending(){selected.clear();currentRows().filter(x=>x.status==='pending'&&!x.busy).forEach(x=>selected.add(key(x)));refresh();},
  aiDetail:detail,aiValidate:runCheck,
- async aiValidateSelected(){if(batchBusy)return;const originRoute=routeKey();const rows=selectedAssets().filter(x=>!x.busy).sort((a,b)=>(a.kind==='model'?0:1)-(b.kind==='model'?0:1));if(!rows.length)return UI.toast('请选择需要测试的模型');batchBusy=true;UI.modal('测试连通','<div id="ai-batch-progress"></div>',UI.btn('关闭',{onclick:'UI.closeModal()'}),{wide:true,cls:'ai-modal'});let passed=0;const update=()=>{const host=document.getElementById('ai-batch-progress');if(host)host.innerHTML=UI.table([{title:'模型名称',render:x=>e(x.name)},{title:'状态',render:badge},{title:'当前步骤',render:x=>e(x.validation.steps.find(s=>['running','failed'].includes(s.state))?.name||(x.status==='ready'?'全部通过':'等待检查'))}],rows.map(x=>getAsset(x.id,x.version)));};update();try{for(const row of rows){const x=await validateAsset(row.id,{version:row.version,onProgress:update});if(x.status==='ready')passed++;}selected.clear();if(routeKey()===originRoute&&!document.getElementById('drawer')?.classList.contains('open'))refresh();UI.toast('测试完成：'+passed+' 项已连通，'+(rows.length-passed)+' 项连通失败');}catch(error){message(error);}finally{batchBusy=false;}},
+ async aiValidateSelected(){if(batchBusy)return;const originRoute=routeKey();const rows=selectedAssets().filter(x=>!x.busy).sort((a,b)=>(a.kind==='model'?0:1)-(b.kind==='model'?0:1));if(!rows.length)return UI.toast('请选择需要测试的模型');batchBusy=true;UI.modal('测试连通','<div id="ai-batch-progress"></div>',UI.btn('关闭',{onclick:'UI.closeModal()'}),{wide:true,cls:'ai-modal'});let passed=0;const update=()=>{const host=document.getElementById('ai-batch-progress');if(host)host.innerHTML=UI.table([{title:'模型名称',render:x=>e(x.name)},{title:'状态',render:badge}],rows.map(x=>getAsset(x.id,x.version)));};update();try{for(const row of rows){const x=await validateAsset(row.id,{version:row.version,onProgress:update});if(x.status==='ready')passed++;}selected.clear();if(routeKey()===originRoute&&!document.getElementById('drawer')?.classList.contains('open'))refresh();UI.toast('测试完成：'+passed+' 项已连通，'+(rows.length-passed)+' 项连通失败');}catch(error){message(error);}finally{batchBusy=false;}},
  aiVersion(id,version){const x=getAssetSnapshot(id,version);if(!x)return;UI.modal(x.name+' · '+x.version+' 快照','<pre class="ai-snapshot">'+e(JSON.stringify(x,null,2))+'</pre>',UI.btn('关闭',{onclick:'UI.closeModal()'})+UI.btn('导出快照',{onclick:'App.aiExport(\''+id+'\',\''+version+'\')'}),{wide:true,cls:'ai-modal'});},
  aiExport(id,version){const x=getAssetSnapshot(id,version);if(x)UI.download(id+'-'+x.version+'.json',JSON.stringify(x,null,2));},
  aiImport(){activeTab='manual';openImport();},
  aiModelImport(){activeTab='models';openImport('model');},
- aiTemplate(){UI.download(importKind==='model'?'模型接入模板.csv':'应用资产模板.csv',importKind==='model'?ModelImport.MODEL_CSV_TEMPLATE:Applications.APPLICATION_CSV_TEMPLATE);},
+ aiTemplate(){UI.download(importKind==='model'?'模型接入模板.csv':'资产目录导入模板.csv',importKind==='model'?ModelImport.MODEL_CSV_TEMPLATE:Applications.APPLICATION_CSV_TEMPLATE);},
  async aiReadFile(input){
   const file=input.files?.[0];if(!file)return;
   const error=document.getElementById('ai-import-error');
@@ -219,6 +223,6 @@ export const actions={
  },
  aiConfirmImport(){
   if(!preview.some(x=>!x.errors.length))return;
-  try{const model=importKind==='model',result=model?ModelImport.importModelCsv(importContent):Applications.importApplicationCsv(importContent);preview=[];importContent='';UI.closeModal();activeTab=model?'models':'manual';selected.clear();Object.assign(FILTER,{query:'',status:'all',intakeMethod:'all',sourceStatus:'all',addressType:'all'});UI.resetPage('asset-intake');refresh();UI.toast('已导入 '+result.imported.length+(model?' 个模型':' 个资产')+(result.errors.length?'，'+result.errors.length+' 项未导入':''));}catch(error){message(error);}
+  try{const model=importKind==='model',result=model?ModelImport.importModelCsv(importContent):Applications.importApplicationCsv(importContent);preview=[];importContent='';UI.closeModal();activeTab=model?'models':'manual';selected.clear();Object.assign(FILTER,{query:'',status:'all',intakeMethod:'all',sourceStatus:'all',assetType:'all',addressType:'all'});UI.resetPage('asset-intake');refresh();UI.toast('已导入 '+result.imported.length+(model?' 个模型':' 个资产')+(result.errors.length?'，'+result.errors.length+' 项未导入':''));}catch(error){message(error);}
  }
 };

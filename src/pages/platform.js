@@ -1,3 +1,4 @@
+import { matchesKeyword } from '../domain/input-rules.js';
 /* 设置：数据等级规则与资产接入。保留旧页面导出以兼容已有链接。 */
 import * as UI from '../core/ui.js';
 import * as router from '../core/router.js';
@@ -57,9 +58,9 @@ export function riskRulePage() {
   let rows = listRiskRules();
   if (rv.state !== 'all') rows = rows.filter((t) => (rv.state === 'on') === t.enabled);
   if (rv.source !== 'all') rows = rows.filter(t => t.source === rv.source);
-  if (rv.q.trim()) rows = rows.filter((t) => (t.name + (t.description || '')).toLowerCase().includes(rv.q.trim().toLowerCase()));
+  if (rv.q.trim()) rows = rows.filter((t) => matchesKeyword(rv.q, t.name, t.description));
   const flt = UI.filters({
-    search: { label: '搜索', id: 'rr-q', value: rv.q, placeholder: '搜索风险规则', oninput: 'App.rrFilter("q",this.value)' },
+    search: { label: '搜索', id: 'rr-q', value: rv.q, placeholder: '搜索规则名称或说明', oninput: 'App.rrFilter("q",this.value)' },
     selects: [
       { label: '状态', id: 'rr-state', value: rv.state, onchange: 'App.rrFilter("state",this.value)', options: [['all', '全部状态'], ['on', '启用'], ['off', '停用']] },
       { label: '演练类型', id: 'rr-source-filter', value: rv.source, onchange: 'App.rrFilter("source",this.value)', options: [['all', '全部类型'], ['model', '模型演练'], ['agent', 'Agent 演练']] },

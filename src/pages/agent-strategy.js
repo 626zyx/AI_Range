@@ -1,3 +1,4 @@
+import { matchesKeyword } from '../domain/input-rules.js';
 /* 策略中心 · Agent 演练策略：列表 + 详情抽屉 + 新建编辑 + 草稿箱。
  * 策略 = 攻击方法 + 场景题库与题目范围。用户先选攻击方法再选题，发布后锁定。
  * 形态对齐模型演练策略：列表列、详情抽屉「基本信息 / 策略配置」两卡。 */
@@ -40,7 +41,7 @@ export function agentStrategyPage() {
   if (view.status !== 'all') rows = rows.filter((s) => s.status === view.status);
   if (view.q.trim()) {
     const q = view.q.trim().toLowerCase();
-    rows = rows.filter((s) => s.name.toLowerCase().includes(q));
+    rows = rows.filter((s) => matchesKeyword(q, s.name));
   }
   rows = [...rows].sort((x, y) => compareValues(x[view.sortKey], y[view.sortKey], view.sortDesc));
   const flt = UI.filters({

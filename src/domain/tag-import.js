@@ -37,18 +37,18 @@ export function readTagCsv(text){
       line++;startLine=line;continue;
     }
     if(char==='"'&&!started&&!closed){quoted=true;started=true;continue;}
-    if(char==='"'||closed)throw Error(`CSV 第 ${line} 行引号格式不正确`);
+    if(char==='"'||closed)throw Error('CSV 引号格式不正确');
     cell+=char;started=true;
   }
-  if(quoted)throw Error(`CSV 第 ${startLine} 行引号未闭合`);
+  if(quoted)throw Error('CSV 引号未闭合');
   finishRecord();
   const header=records.shift().values.map(value=>value.trim());
   if(new Set(header).size!==header.length)throw Error('CSV 表头重复，请使用标签 CSV 模板');
   if(header.length!==2||!header.includes('维度')||!header.includes('标签名称'))throw Error('首行需包含“维度”和“标签名称”两列表头，请使用标签 CSV 模板');
-  if(!records.length)throw Error('没有可导入的标签，请从第 2 行开始填写');
+  if(!records.length)throw Error('没有可导入的标签，请在表头下方填写标签内容');
   const dimensionColumn=header.indexOf('维度'),nameColumn=header.indexOf('标签名称');
   return records.map(({rowNumber,values})=>({
     rowNumber,dimensionName:String(values[dimensionColumn]??'').trim(),name:String(values[nameColumn]??'').trim(),
-    ...(values.length!==header.length?{error:`CSV 第 ${rowNumber} 行列数不一致，请按模板填写两列`}:{}),
+    ...(values.length!==header.length?{error:'CSV 列数不一致，请按模板填写两列'}:{}),
   }));
 }

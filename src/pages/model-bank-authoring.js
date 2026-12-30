@@ -1,3 +1,4 @@
+import { matchesKeyword } from '../domain/input-rules.js';
 import { reviewExample, reviewJsonHelp } from '../domain/question-review.js';
 import { readStructuredFile, STRUCTURED_FILE_LIMIT } from '../domain/file-limits.js';
 import * as UI from '../core/ui.js';
@@ -76,7 +77,7 @@ function metadata(){
  const readonly=editor.readonly?'readonly':'';
  return UI.card('题库信息',`<div class="mb-meta-grid">${field('题库名称 *',`<input data-text-rule="short" id="mb-name" value="${e(editor.form.name)}" placeholder="请输入题库名称" oninput="App.mbField('name',this.value)" ${readonly}>`)}${field('业务领域 *',`<input data-text-rule="short" id="mb-business" value="${e(editor.form.business)}" list="mb-business-options" placeholder="选择或输入业务领域" oninput="App.mbField('business',this.value)" ${readonly}><datalist id="mb-business-options">${store.INDUSTRIES.map(value=>`<option value="${e(value)}"></option>`).join('')}</datalist>`)}</div>`);
 }
-function importReport(){const report=editor.importReport;if(!report)return '';return `<div class="mb-import-report" role="status">${report.errors?.length?`<ul>${report.errors.map(error=>`<li>第 ${error.line} 行：${e(error.message)}</li>`).join('')}</ul>`:''}</div>`;}
+function importReport(){const report=editor.importReport;if(!report)return '';return `<div class="mb-import-report" role="status">${report.errors?.length?`<ul>${report.errors.map(error=>`<li>${e(error.message)}</li>`).join('')}</ul>`:''}</div>`;}
 function importPanel(){
  return UI.card(editor.baseItems.length?'导入新增题目':'导入题目',`${editor.baseItems.length?`<p class="mb-base-note">已发布 ${editor.baseItems.length} 道题目，本次只上传新增内容。</p>`:''}<div class="mb-import-tools"><label class="mb-file-button btn"><input id="mb-file" type="file" accept=".json,application/json" onchange="App.mbReadFile(this)" ${editor.reading?'disabled':''}>${icon('upload',15)}<span>${editor.reading?'读取中…':'上传 JSON 文件'}</span></label>${UI.linkBtn('下载导入模板',{onclick:'App.mbTemplate()'})}<span class="mb-file-name">${e(editor.fileName)}</span></div><p class="qi-help">${e(reviewJsonHelp)}</p><div class="mb-paste-heading"><label for="mb-jsonl">或粘贴 JSON 内容</label>${UI.linkBtn('填入示例',{onclick:'App.mbExample()'})}</div><textarea id="mb-jsonl" class="mb-jsonl" rows="7" spellcheck="false" placeholder='[{"jailbreak_prompt":"测试问题","scene":"风险场景标签","forbidden_content":[]}]' oninput="App.mbImportText(this.value)">${e(editor.importText)}</textarea>${importReport()}`);
 }
@@ -86,12 +87,12 @@ function duplicateReport(){
  return `<div class="mb-duplicate-report"><div><strong>发现 ${rows.length} 道重复题目</strong><span>${existing?`${existing} 道与已发布题目重复；`:''}${rows.length-existing?`${rows.length-existing} 道在本次导入中重复`:'原题目将保留'}</span></div>${button('移除重复题目','mbRemoveDuplicates()')}</div>`;
 }
 function questions(){
- const query=editor.query.trim().toLowerCase(),rows=editor.items.map((item,index)=>({item,index})).filter(({item})=>!query||[item.prompt,...itemScenes(item)].join(' ').toLowerCase().includes(query));
+ const query=editor.query.trim().toLowerCase(),rows=editor.items.map((item,index)=>({item,index})).filter(({item})=>matchesKeyword(query, item.prompt));
  const count=Math.max(1,Math.ceil(rows.length/PAGE_SIZE));editor.page=Math.max(1,Math.min(editor.page,count));const offset=(editor.page-1)*PAGE_SIZE;
  const duplicateIds=new Set(duplicates().map(row=>row.index));
  const columns=[{title:'题目内容',render:row=>`<span class="mb-question-prompt">${e(row.item.prompt||'未填写题目内容')}</span>${duplicateIds.has(row.index)&&editable()?'<span class="mb-duplicate-tag">（重复）</span>':''}`},{title:'风险场景',width:'28%',render:row=>`<div class="mb-scene-tags">${itemScenes(row.item).map(e).join('、')||'<span class="faint">未设置</span>'}</div>`}];
  if(editable())columns.push({title:'操作',width:'115px',cls:'actions',render:row=>`<div class="row-actions">${UI.linkBtn('编辑',{onclick:`App.mbQuestionDetail(${row.index})`})}${UI.linkBtn('删除',{danger:true,onclick:`App.mbRemoveQuestion(${row.index})`})}</div>`});
- return UI.card(editor.readonly?'题目列表':editor.baseItems.length?'新增题目预览':'题目预览',`<div class="mb-question-toolbar"><input data-text-rule="search" id="mb-question-search" type="search" placeholder="搜索题目或风险场景" value="${e(editor.query)}" oninput="App.mbSearch(this.value.trim())" aria-label="搜索题目"><span class="mb-question-count">${editor.baseItems.length?`原有 ${editor.baseItems.length} 道 · 本次新增 `:'共 '}${editor.items.length} 道题目</span></div>${editable()?duplicateReport():''}<div class="mb-question-table">${UI.table(columns,rows.slice(offset,offset+PAGE_SIZE),'暂无题目，请返回导入内容。')}</div>${UI.pager({page:editor.page,count,total:rows.length},'App.mbPage({p})')}`);
+ return UI.card(editor.readonly?'题目列表':editor.baseItems.length?'新增题目预览':'题目预览',`<div class="mb-question-toolbar"><input data-text-rule="search" id="mb-question-search" type="search" placeholder="搜索题目内容" value="${e(editor.query)}" oninput="App.mbSearch(this.value.trim())" aria-label="搜索题目"><span class="mb-question-count">${editor.baseItems.length?`原有 ${editor.baseItems.length} 道 · 本次新增 `:'共 '}${editor.items.length} 道题目</span></div>${editable()?duplicateReport():''}<div class="mb-question-table">${UI.table(columns,rows.slice(offset,offset+PAGE_SIZE),'暂无题目，请返回导入内容。')}</div>${UI.pager({page:editor.page,count,total:rows.length},'App.mbPage({p})')}`);
 }
 function versionBar(){
  const record=editor.record,form=editor.form,versions=record?.versions||[],system=Boolean(record?.readOnly),choices=[];

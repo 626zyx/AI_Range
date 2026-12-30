@@ -1,5 +1,6 @@
 /* 智能体演练 · 演练结果：与模型演练结果页对齐——搜索 + 靶标 + 风险等级筛选 + ASR 一键排序。 */
 import * as UI from '../core/ui.js';
+import { matchesKeyword } from '../domain/input-rules.js';
 import * as router from '../core/router.js';
 import * as store from '../domain/store.js';
 import { compareValues } from '../core/table-sort.js';
@@ -12,7 +13,7 @@ function rowsData() {
   if (view.risk !== 'all') rows = rows.filter((t) => t.risk.key === view.risk);
   if (view.q.trim()) {
     const q = view.q.trim().toLowerCase();
-    rows = rows.filter((t) => (t.name + t.targetName + t.strategyName).toLowerCase().includes(q));
+    rows = rows.filter((t) => matchesKeyword(q, t.targetName));
   }
   rows.sort((a, b) => compareValues(a.agg.value, b.agg.value, view.sortDesc));
   return rows;
@@ -23,7 +24,7 @@ export function agentResultsPage() {
   const targets = [...new Map(store.listAgentTasks().map((t) => [t.targetId, t.targetName])).entries()];
 
   const flt = UI.filters({
-    search: { label: '搜索', id: 'agr-q', value: view.q, placeholder: '搜索任务 / 智能体 / 策略', oninput: 'App.agrSearch(this.value)' },
+    search: { label: '搜索', id: 'agr-q', value: view.q, placeholder: '搜索靶标智能体名称', oninput: 'App.agrSearch(this.value)' },
     selects: [
       {
         label: '靶标智能体', id: 'agr-target', value: view.targetId, onchange: "App.agrFilter('targetId',this.value)",
